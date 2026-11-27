@@ -1,0 +1,15 @@
+localhost
+127.0.0.1
+example.com
+example.org
+example.net
+github.com
+githubusercontent.com
+aria2.github.io
+learn.microsoft.com
+microsoft.com
+7-zip.org
+pester.dev
+python.org
+choosealicense.com
+opensource.org

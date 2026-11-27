@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# Privacy guard. The repository is public and history is permanent, so anything
+# that might be private blocks the commit.
+# commit-msg sources this file to share the content rules.
+# Matched values are never printed, so hook output is safe to paste elsewhere.
+
+set -u
+set -o pipefail
+# Byte-wise matching: invalid UTF-8 in a file must not hide the rest of a line.
+export LC_ALL=C
+
+HOOK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+TOP_DIR=$(git rev-parse --show-toplevel) || exit 1
+DENYLIST="$TOP_DIR/.private/denylist.txt"
+blocked=0
+
+report() {
+    printf 'BLOCKED: %s: %s\n' "$1" "$2" >&2
+    blocked=1
+}
+
+host_allowed() {
+    local host=$1 entry
+    while IFS= read -r entry || [[ -n $entry ]]; do
+        entry=${entry%$'\r'}
+        entry=${entry,,}
+        [[ -z $entry ]] && continue
+        [[ $host == "$entry" || $host == *".$entry" ]] && return 0
+    done < "$HOOK_DIR/url-allowlist.txt"
+    return 1
+}
+
+# check_urls <label> <text file>
+check_urls() {
+    local url authority host
+    while IFS= read -r url; do
+        authority=${url#*://}
+        authority=${authority%%[/?#]*}
+        authority=${authority##*@}   # user info could imitate an allowed host
+        host=${authority%%:*}
+        host=${host,,}
+        [[ $host != \[* ]] && host=${host%\]}
+        while [[ $host == *. ]]; do host=${host%.}; done
+        # A bare scheme or "scheme://..." names no host.
+        [[ -z $host ]] && continue
+        if ! host_allowed "$host"; then
+            report "$1" 'URL with a host that is not in url-allowlist.txt'
+            return
+        fi
+    # Break before every scheme so a URL nested inside another one is checked too.
+    done < <(sed -E 's#[Hh][Tt][Tt][Pp][Ss]?://#\n&#g' "$2" |
+        grep -aoiE "^https?://[^[:space:]\"'\`<>(){}|,;\\]*")
+}
+
+# check_paths <label> <text file>
+check_paths() {
+    if grep -qaiE '[A-Za-z]:[\\/]+Users[\\/]|/c/Users/' "$2"; then
+        report "$1" 'personal path (user profile folder)'
+    fi
+
+    if [[ -z ${USERNAME:-} ]]; then
+        report "$1" 'USERNAME is not set, so personal paths cannot be checked'
+        return
+    fi
+    local name before after
+    name=$(printf '%s' "$USERNAME" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+    before='(^|[^A-Za-z0-9._-])'
+    after='($|[^A-Za-z0-9._-]|\.($|[^A-Za-z0-9]))'
+    if grep -qaiE "[\\\\/]${name}${after}|${before}${name}[\\\\/]" "$2"; then
+        report "$1" 'path segment equal to the Windows user name'
+    fi
+}
+
+# check_emails <label> <text file>
+check_emails() {
+    local address
+    while IFS= read -r address; do
+        case ${address,,} in
+            *@users.noreply.github.com | *@example.com | noreply@anthropic.com) ;;
+            *)
+                report "$1" 'email address'
+                return
+                ;;
+        esac
+    done < <(grep -aoiE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' "$2")
+}
+
+# check_denylist <label> <text file>
+check_denylist() {
+    [[ -f $DENYLIST ]] || return 0
+    local term number=0
+    while IFS= read -r term || [[ -n $term ]]; do
+        number=$((number + 1))
+        term=${term#$'\xef\xbb\xbf'}
+        term=${term%$'\r'}
+        term="${term#"${term%%[![:space:]]*}"}"
+        term="${term%"${term##*[![:space:]]}"}"
+        [[ -z $term ]] && continue
+        if grep -qaiF -e "$term" "$2"; then
+            report "$1" "term from .private/denylist.txt (line $number of that file)"
+            return
+        fi
+    done < "$DENYLIST"
+}
+
+warn_missing_denylist() {
+    if [[ ! -f $DENYLIST ]]; then
+        echo 'WARNING: .private/denylist.txt is missing; the denylist check is skipped.' >&2
+    fi
+}
+
+# check_file_rules <path>
+check_file_rules() {
+    local path=$1 lower=${1,,} size
+    case "/$lower" in
+        */agents.md | */claude.md) report "$path" 'local-only agent instructions' ;;
+        */.dev/* | */.private/* | */.tasks/*) report "$path" 'local-only folder' ;;
+    esac
+    case $lower in
+        *.aria2 | *.log | *.part | *.tmp) report "$path" 'forbidden file extension' ;;
+    esac
+    if ! size=$(git cat-file -s ":$path"); then
+        report "$path" 'cannot read the staged file'
+    elif ((size > 1048576)); then
+        report "$path" 'file is larger than 1 MB'
+    fi
+}
+
+pre_commit_main() {
+    local work path
+    work=$(mktemp -d) || exit 1
+    # Expanded now: the local variable is gone when the trap runs.
+    trap "rm -rf '$work'" EXIT
+
+    warn_missing_denylist
+
+    git diff --cached --name-only --no-renames --diff-filter=ACMRT -z > "$work/names" || exit 1
+
+    while IFS= read -r -d '' path; do
+        check_file_rules "$path"
+
+        # The hooks' own patterns would match themselves; reviewers read them by hand.
+        [[ $path == .githooks/* ]] && continue
+
+        # Slashes around the name let a whole first or last segment match.
+        printf '/%s/\n' "$path" > "$work/text"
+        check_urls "$path (file name)" "$work/text"
+        check_paths "$path (file name)" "$work/text"
+        check_emails "$path (file name)" "$work/text"
+        check_denylist "$path (file name)" "$work/text"
+
+        # --text and removing NUL bytes keep binary and UTF-16 files from being skipped.
+        git diff --cached -U0 --no-color --no-ext-diff --no-textconv --text --no-renames \
+            -- ":(literal)$path" > "$work/diff" || exit 1
+        # Only lines after a hunk header count, so added lines starting with "++" are kept.
+        tr -d '\000' < "$work/diff" |
+            awk '/^@@/ { hunk = 1; next } hunk && /^\+/ { print substr($0, 2) }' > "$work/text" || exit 1
+        check_urls "$path" "$work/text"
+        check_paths "$path" "$work/text"
+        check_emails "$path" "$work/text"
+        check_denylist "$path" "$work/text"
+    done < "$work/names"
+
+    if ((blocked)); then
+        echo 'Commit blocked. Fix the content; never use --no-verify.' >&2
+        exit 1
+    fi
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    pre_commit_main
+fi

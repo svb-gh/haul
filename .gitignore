@@ -1,0 +1,32 @@
+# Private, never published: agent instructions, plan, findings, owner notes, bootstrap task files
+AGENTS.md
+CLAUDE.md
+.dev/
+.private/
+.tasks/
+.claude/
+
+# Download leftovers and runtime data, in case a test writes into the repo
+*.aria2
+*.part
+*.log
+*.tmp
+.haul/
+state/
+logs/
+downloads/
+
+# Local test output
+tests/output/
+TestResults/
+*.trx
+
+# Python cache from the test server
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

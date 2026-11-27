@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Commit messages are as public as files. Closing keywords are blocked too:
+# commits go to main, so they would close issues before review.
+
+# shellcheck source=pre-commit
+. "$(dirname "$0")/pre-commit" || exit 1
+
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+tr -d '\000' < "$1" > "$work/text" || exit 1
+
+# Comment lines are checked as well: with "git commit -m" they stay in the message.
+warn_missing_denylist
+check_urls 'commit message' "$work/text"
+check_emails 'commit message' "$work/text"
+check_denylist 'commit message' "$work/text"
+if grep -qaiE '(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?[[:space:]]+#[0-9]+' "$work/text"; then
+    report 'commit message' 'issue-closing keyword; write "refs" instead'
+fi
+
+if ((blocked)); then
+    echo 'Commit blocked. Fix the message; never use --no-verify.' >&2
+    exit 1
+fi
