@@ -207,11 +207,15 @@ function Invoke-AriaRun {
     $run = Invoke-Measured -Program $aria2c -Arguments $arguments
 
     $speed = $null
-    # Completed byte counts from the progress line that aria2 prints about once a second.
+    # Completed byte counts from the progress lines that aria2 prints about once a second.
     $progress = [Collections.Generic.List[double]]::new()
     foreach ($line in $run.Lines) {
-        if ($line -match '^\[#[0-9a-f]+ ([\d.]+)([KMGT]i)?B') {
-            $progress.Add((ConvertTo-ByteCount $Matches[1] "$($Matches[2])"))
+        if ($line -match '^\[#[0-9a-f]+ ([\d.]+)([KMGT]i)?B/([\d.]+)([KMGT]i)?B') {
+            # Until the response headers arrive, aria2 prints 0B/0B, even when it is resuming.
+            # Only a line with a known total says how much is really there.
+            if ((ConvertTo-ByteCount $Matches[3] "$($Matches[4])") -gt 0) {
+                $progress.Add((ConvertTo-ByteCount $Matches[1] "$($Matches[2])"))
+            }
         }
         elseif ($line -match '^[0-9a-f]{6}\|[^|]*\|\s*([\d.]+)([KMGT]i)?B/s\|') {
             $speed = ConvertTo-ByteCount $Matches[1] "$($Matches[2])"
@@ -307,7 +311,7 @@ function Test-AriaResume {
         return New-Row 'aria2 resume' $Count $second 'second run ended before its progress could be read' 'resume=failed'
     }
     # A resumed run starts at the old amount. A restarted one has only about a second of data
-    # in its first progress line. The margin covers aria2's rounding.
+    # in its first progress line with a known total. The margin covers aria2's rounding.
     if ($second.Progress[0] -ge 0.9 * $done) {
         return New-Row 'aria2 resume' $Count $second '' 'resume=ok'
     }
