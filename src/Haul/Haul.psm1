@@ -1,0 +1,9 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+# A fixed order, so loading never depends on how the file system sorts names.
+foreach ($file in 'Paths.ps1', 'Config.ps1', 'Invoke-Haul.ps1') {
+    . (Join-Path $PSScriptRoot $file)
+}
+
+# Which of the functions are public is decided by FunctionsToExport in Haul.psd1.
