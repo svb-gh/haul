@@ -493,13 +493,6 @@ Describe 'Downloading from start to finish' -Skip:$noServer {
             $result.Message | Should -Not -BeLike '*127.0.0.1*'
         }
 
-        It 'reports stopped when aria2 was stopped' {
-            Mock -ModuleName Haul Invoke-Aria2Download {
-                [pscustomobject]@{ Category = 'stopped'; Message = 'The download was stopped.'; File = $null }
-            }
-            (Invoke-TestItem '/file.bin').Status | Should -BeExactly 'stopped'
-        }
-
         It 'returns a failed result, not an exception, when something goes wrong' {
             Mock -ModuleName Haul Find-Aria2 { throw 'aria2 not found.' }
             $result = Invoke-TestItem '/file.bin'
@@ -526,9 +519,28 @@ Describe 'Downloading from start to finish' -Skip:$noServer {
             Should -Invoke -ModuleName Haul Set-HaulExecutionState -Times 2 -Exactly
         }
 
-        It 'prints the failure and plays the failure sound' {
-            $output = Invoke-Haul "$($server.BaseUrl)/file.bin?html=1"
-            $output | Should -BeLike 'Failed. *HTML page*'
+        It 'prints the failure with both log paths and plays the failure sound' {
+            $output = @(Invoke-Haul "$($server.BaseUrl)/file.bin?html=1")
+            $output.Count | Should -Be 3
+            $output[0] | Should -BeLike 'Failed (expired?): *HTML page*'
+            $logDir = (Get-HaulPaths).LogDir
+            foreach ($pair in @($output[1], '  aria2 log: *.log'), @($output[2], '  Haul log:  *.haul.log')) {
+                $line, $pattern = $pair
+                $line | Should -BeLike $pattern
+                $path = $line -replace '^[^:]+:\s+'
+                [IO.Path]::GetDirectoryName($path) | Should -BeExactly $logDir
+                Test-Path -LiteralPath $path | Should -BeTrue
+            }
+            Should -Invoke -ModuleName Haul Invoke-HaulSound -Times 1 -Exactly `
+                -ParameterFilter { -not $Success }
+        }
+
+        It 'says the download was stopped and plays the failure sound' {
+            Mock -ModuleName Haul Invoke-Aria2Download {
+                [pscustomobject]@{ ExitCode = 7; Category = 'stopped'; Message = 'x'; File = $null }
+            }
+            $output = Invoke-Haul "$($server.BaseUrl)/file.bin"
+            $output | Should -BeExactly 'Stopped. The download was stopped.'
             Should -Invoke -ModuleName Haul Invoke-HaulSound -Times 1 -Exactly `
                 -ParameterFilter { -not $Success }
         }

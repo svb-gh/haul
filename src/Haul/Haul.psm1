@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 
 # A fixed order, so loading never depends on how the file system sorts names.
 foreach ($file in 'Paths.ps1', 'Config.ps1', 'Options.ps1', 'Aria2.ps1', 'Power.ps1', 'Sound.ps1', 'RecycleBin.ps1',
-    'Finish.ps1',
+    'State.ps1', 'Finish.ps1',
     'Invoke-Haul.ps1') {
     . (Join-Path $PSScriptRoot $file)
 }

@@ -23,6 +23,12 @@
         'Resolve-HaulConflict'
         'Move-HaulFile'
         'Invoke-HaulItem'
+        'New-HaulItemState'
+        'Save-HaulItemState'
+        'Get-HaulItemState'
+        'Get-HaulUnfinishedItems'
+        'Remove-HaulItemState'
+        'Write-HaulLog'
         'Use-HaulKeepAwake'
         'Invoke-HaulSound'
     )

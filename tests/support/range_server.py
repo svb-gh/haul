@@ -70,6 +70,13 @@ class Server(ThreadingHTTPServer):
         self.root = root
         self.lock = threading.Lock()
         self.active = {}
+        self.seen = {}
+
+    def count_request(self, path):
+        """Returns how many requests this path has had, this one included."""
+        with self.lock:
+            self.seen[path] = self.seen.get(path, 0) + 1
+            return self.seen[path]
 
     def enter(self, path, limit):
         with self.lock:
@@ -114,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         options = {key: values[-1] for key, values in parse_qs(utf8(query), keep_blank_values=True).items()}
         numbers = {}
-        for key in ("status", "rate", "stall_after", "drop_after", "max_conns"):
+        for key in ("status", "rate", "stall_after", "drop_after", "max_conns", "fail_first"):
             if key in options:
                 value = options[key]
                 lowest = {"status": 400, "rate": 1}.get(key, 0)
@@ -125,6 +132,10 @@ class Handler(BaseHTTPRequestHandler):
                 numbers[key] = int(value)
 
         key = unquote(path)
+        # Every request counts, whatever its query, so a later link to the same path isn't "first" again.
+        if self.server.count_request(key) <= numbers.get("fail_first", 0):
+            self.send_empty(503)
+            return
         if not self.server.enter(key, numbers.get("max_conns")):
             self.send_empty(503)
             return

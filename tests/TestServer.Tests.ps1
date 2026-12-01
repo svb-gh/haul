@@ -223,8 +223,20 @@ Describe 'range_server.py' -Skip:$noPython {
             $got.Body.Count | Should -Be 0
         }
 
-        It 'answers the bad value "<_>" with 400' -ForEach 'rate=0', 'rate=fast', 'status=200', 'drop_after=-1' {
+        It 'answers the bad value "<_>" with 400' -ForEach 'rate=0', 'rate=fast', 'status=200', 'drop_after=-1',
+            'fail_first=-1' {
             (Invoke-Curl "/file.bin?$_").Status | Should -Be 400
+        }
+
+        It 'gives 503 to the first n requests to a path with fail_first=n, whatever their query' {
+            # A path of its own: the server counts every request, also those of other tests.
+            Copy-Item -LiteralPath (Join-Path $root 'file.bin') -Destination (Join-Path $root 'flaky.bin')
+            (Invoke-Curl '/flaky.bin?fail_first=2').Status | Should -Be 503
+            (Invoke-Curl '/flaky.bin?fail_first=2&x=1').Status | Should -Be 503
+            $got = Invoke-Curl '/flaky.bin?fail_first=2'
+            $got.Status | Should -Be 200
+            Get-Hex $got.Body | Should -BeExactly (Get-Hex $bytes)
+            (Invoke-Curl '/flaky.bin?fail_first=3').Status | Should -Be 200
         }
 
         It 'throttles the body with rate' {

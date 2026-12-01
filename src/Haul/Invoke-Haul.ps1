@@ -33,12 +33,24 @@ function Invoke-Haul {
             Write-Warning 'Only the first link is downloaded for now.'
         }
 
-        $result = Use-HaulKeepAwake { Invoke-HaulItem -Options $options -Url $options.Urls[0] }
+        try {
+            $result = Use-HaulKeepAwake { Invoke-HaulItem -Options $options -Url $options.Urls[0] }
+        } catch [OperationCanceledException] {
+            "Stopped. $($_.Exception.Message)"
+            Invoke-HaulSound -Success $false
+            return
+        }
         switch ($result.Status) {
             'done' { "Done. $($result.Message)" }
             'conflict' { $result.Message }
-            'stopped' { "Stopped. $($result.Message)" }
-            default { "Failed. $($result.Message)" }
+            default {
+                "Failed ($($result.Category)): $($result.Message)"
+                # There are no logs if the item couldn't even be created.
+                if ($result.ItemId) {
+                    "  aria2 log: $($result.Aria2Log)"
+                    "  Haul log:  $($result.HaulLog)"
+                }
+            }
         }
         Invoke-HaulSound -Success ($result.Status -eq 'done')
     } finally {

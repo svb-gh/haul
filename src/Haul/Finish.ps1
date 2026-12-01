@@ -145,72 +145,200 @@ function Move-HaulFile {
     }
 }
 
+# The default wait between attempts: counts the seconds down on one line.
+function Wait-HaulRetry {
+    param([double]$Seconds, [int]$Attempt, [int]$Attempts)
+
+    # Without a console, a line can't be rewritten, so it's printed once.
+    $redirected = [Console]::IsOutputRedirected
+    $shown = $null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (($left = $Seconds - $clock.Elapsed.TotalSeconds) -gt 0) {
+        $whole = [Math]::Ceiling($left)
+        if ($null -eq $shown -or (-not $redirected -and $whole -ne $shown)) {
+            # The spaces erase what is left of a longer number.
+            Write-Host "`rRetry $Attempt/$Attempts in $whole s...   " -NoNewline
+            $shown = $whole
+        }
+        # Short sleeps, so the number stays right and Ctrl+C acts at once.
+        Start-Sleep -Milliseconds ([Math]::Min(200, [Math]::Ceiling($left * 1000)))
+    }
+    Write-Host ''
+}
+
+# Runs aria2 in the item's partial folder until it succeeds, fails for good or runs out of
+# attempts, and returns the last result. Resuming is aria2's job.
+function Invoke-HaulAttempts {
+    param($Item, $Options, $Retry, [scriptblock]$SleepAction)
+
+    $waits = @($Retry.waitSeconds)
+    for ($attempt = 1; ; $attempt++) {
+        $Item.Status = 'downloading'
+        $Item.Attempts = $attempt
+        Save-HaulItemState -Item $Item
+        Write-HaulLog -Item $Item -Message "Attempt $attempt/$($Retry.attempts) started."
+
+        $download = Invoke-Aria2Download -Options $Options -Url $Item.Url -PartialDir $Item.PartialDir `
+            -LogFile $Item.Aria2Log
+        Write-HaulLog -Item $Item -Message ("Attempt $attempt/$($Retry.attempts): $($download.Category), " +
+            "aria2 exit code $($download.ExitCode). $($download.Message)")
+
+        if ($download.Category -ne 'retry' -or $attempt -ge $Retry.attempts) { return $download }
+
+        $Item.LastError = $download.Message
+        $Item.LastCategory = $download.Category
+        Save-HaulItemState -Item $Item
+        $seconds = $waits[[Math]::Min($attempt, $waits.Count) - 1]
+        Write-HaulLog -Item $Item -Message "Waiting $seconds s before the next attempt."
+        Write-Host $download.Message
+        if ($SleepAction) {
+            # Its output mustn't become part of this function's result.
+            $null = & $SleepAction $seconds
+        } else {
+            Wait-HaulRetry -Seconds $seconds -Attempt ($attempt + 1) -Attempts $Retry.attempts
+        }
+    }
+}
+
+# Logs and saves how an item ended. A finished item needs no state file anymore.
+function Complete-HaulItem {
+    param($Item, [string]$Status, [string]$Category, [string]$Message, [string]$File)
+
+    Write-HaulLog -Item $Item -Message "Final status: $Status. $Message"
+    $Item.Status = $Status
+    $Item.LastCategory = $Category
+    $Item.LastError = $Status -eq 'done' ? $null : $Message
+    $Item.File = $Status -eq 'conflict' ? $File : $null
+    try {
+        if ($Status -eq 'done') {
+            Remove-HaulItemState -Id $Item.Id
+        } else {
+            Save-HaulItemState -Item $Item
+        }
+    } catch {
+        # This must not hide how the download itself ended.
+        Write-Warning "Couldn't update the state of item $($Item.Id): $($_.Exception.Message)"
+    }
+}
+
 function Invoke-HaulItem {
     <#
     .SYNOPSIS
-    Downloads one link from start to finish. Doesn't retry.
+    Downloads one link from start to finish, with retries.
 
     .DESCRIPTION
-    Returns Status (done, failed, conflict or stopped), File, Message and ItemId.
+    Returns Status (done, failed or conflict), Category, File, Message, ItemId, Aria2Log and HaulLog.
     File is the saved file when done, and the file in the partial folder after a conflict.
+
+    A failed run is retried as 'retry' in the config says, but only if a retry can help.
+    The item keeps its state file unless it ends as done.
+
+    When the download is stopped, the item is saved as stopped and an exception is thrown, so that
+    the caller stops too: OperationCanceledException, or what PowerShell throws for Ctrl+C.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]$Options,
         [Parameter(Mandatory)][string]$Url,
         # Answers a file conflict instead of the console question. See Resolve-HaulConflict.
-        [scriptblock]$ChoiceProvider
+        [scriptblock]$ChoiceProvider,
+        # Waits between attempts instead of the countdown. It gets the number of seconds.
+        [scriptblock]$SleepAction
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
 
-    $itemId = New-HaulItemId
-    $status = 'failed'
+    $item = $null
+    # These stay if the function ends early: for Ctrl+C, only the finally block is sure to run.
+    $status = 'stopped'
+    $category = 'stopped'
+    $message = 'The download was stopped.'
     $file = $null
     try {
-        $destination = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Options.Out)
-        $partialDir = Get-HaulPartialDir -Destination $destination -ItemId $itemId
-        $null = [IO.Directory]::CreateDirectory($partialDir)
-        $logFile = [IO.Path]::Combine((Get-HaulPaths).LogDir, "$itemId.log")
+        $item = New-HaulItemState -Options $Options -Url $Url
+        Save-HaulItemState -Item $item
+        Write-HaulLog -Item $item -Message 'Item created.'
+        $null = [IO.Directory]::CreateDirectory($item.PartialDir)
 
-        $download = Invoke-Aria2Download -Options $Options -Url $Url -PartialDir $partialDir -LogFile $logFile
+        $download = Invoke-HaulAttempts -Item $item -Options $Options -Retry (Get-HaulConfig).retry `
+            -SleepAction $SleepAction
         if ($download.Category -eq 'stopped') {
-            $status = 'stopped'
+            throw [OperationCanceledException]::new($message)
+        }
+
+        if ($download.Category -ne 'ok') {
+            $status = 'failed'
+            $category = $download.Category
             $message = $download.Message
-        } elseif ($download.Category -ne 'ok') {
-            $message = $download.Message
-        } elseif (-not $Options.AllowHtml -and (Test-HaulHtml -Path $download.File)) {
-            $message = 'The result is an HTML page, not a file. The link probably expired or needs ' +
-                'a referer or cookie. If the page is what you want, use --allow-html.'
-        } else {
-            $wanted = [IO.Path]::Combine($destination, [IO.Path]::GetFileName($download.File))
-            $target = $null
-            $reason = 'Skipped, because the file already exists.'
-            try {
-                $target = Resolve-HaulConflict -Path $wanted -ChoiceProvider $ChoiceProvider
-            } catch {
-                # The download is fine, only its name is taken. As a failure, it could be retried.
-                $reason = $_.Exception.Message
+            if ($category -eq 'expired?') {
+                $message += ' The link may have expired. Run haul to give this item a new link.'
             }
-            if ($null -eq $target) {
-                $status = 'conflict'
-                $file = $download.File
-                $message = "$reason The download is in '$file'."
+        } else {
+            $isHtml = -not $Options.AllowHtml -and (Test-HaulHtml -Path $download.File)
+            $check = if ($Options.AllowHtml) { 'skipped (--allow-html)' }
+            elseif ($isHtml) { 'the result is an HTML page' }
+            else { 'passed' }
+            Write-HaulLog -Item $item -Message "HTML check: $check."
+
+            if ($isHtml) {
+                $status = 'failed'
+                # The usual reason is an expired link, and the same link would give the same page.
+                $category = 'expired?'
+                $message = 'The result is an HTML page, not a file. The link probably expired or ' +
+                    'needs a referer or cookie. If the page is what you want, use --allow-html.'
             } else {
-                Move-HaulFile -Source $download.File -Target $target
-                $status = 'done'
-                $file = $target
-                $message = "Saved to '$file'."
+                $wanted = [IO.Path]::Combine($item.Destination, [IO.Path]::GetFileName($download.File))
+                # Passes the question on, and logs the answer. It copies ChoiceProvider because
+                # Resolve-HaulConflict has a variable of that name, which this block would see.
+                $answerWith = $ChoiceProvider
+                $ask = {
+                    param($name)
+                    $answer = if ($answerWith) { & $answerWith $name } else { Read-HaulConflictChoice $name }
+                    Write-HaulLog -Item $item -Message "File exists: $name. Choice: $answer."
+                    $answer
+                }
+                $target = $null
+                $reason = 'Skipped, because the file already exists.'
+                try {
+                    $target = Resolve-HaulConflict -Path $wanted -ChoiceProvider $ask
+                } catch [Management.Automation.PipelineStoppedException] {
+                    throw
+                } catch {
+                    # The download is fine, only its name is taken. As a failure, it could be retried.
+                    $reason = $_.Exception.Message
+                }
+                $category = 'ok'
+                if ($null -eq $target) {
+                    $status = 'conflict'
+                    $file = $download.File
+                    $message = "$reason The download is in '$file'."
+                } else {
+                    Move-HaulFile -Source $download.File -Target $target
+                    $status = 'done'
+                    $file = $target
+                    $message = "Saved to '$file'."
+                }
             }
         }
+    } catch [OperationCanceledException], [Management.Automation.PipelineStoppedException] {
+        throw
     } catch {
+        $status = 'failed'
+        $category = 'fatal'
         $message = $_.Exception.Message
+    } finally {
+        if ($item) {
+            Complete-HaulItem -Item $item -Status $status -Category $category -Message $message -File $file
+        }
     }
 
     [pscustomobject]@{
-        Status  = $status
-        File    = $file
-        Message = $message
-        ItemId  = $itemId
+        Status   = $status
+        Category = $category
+        File     = $file
+        Message  = $message
+        ItemId   = $item ? $item.Id : $null
+        Aria2Log = $item ? $item.Aria2Log : $null
+        HaulLog  = $item ? $item.HaulLog : $null
     }
 }
