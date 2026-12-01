@@ -101,11 +101,17 @@ Describe 'bin/haul.ps1 with the real module' {
     }
 
     It 'gives examples that are valid' {
-        $examples = & $pwsh -NoProfile -File $entry -h | Where-Object { $_ -match '^  haul .*https:' }
+        $examples = @(& $pwsh -NoProfile -File $entry -h | Where-Object { $_ -match '^  haul .*https:' })
+        $examples.Count | Should -Be 3
+        Import-Module (Join-Path $PSScriptRoot '..\src\Haul\Haul.psd1') -Force
+        # Reads each example as PowerShell would, but checks it instead of downloading.
+        function haul {
+            $bound = ConvertFrom-HaulArguments -Arguments $args
+            $config = [pscustomobject]@{ downloadDir = 'C:\data'; connections = 16; disableIpv6 = $true; userAgent = $null }
+            Test-HaulOptions (New-HaulOptions -Config $config -Bound $bound)
+        }
         foreach ($example in $examples) {
-            $output = & $pwsh -NoProfile -Command "& '$($entry.Replace("'", "''"))' $($example.Trim().Substring(5))"
-            $LASTEXITCODE | Should -Be 0
-            $output[-1] | Should -BeExactly 'Downloading is not implemented yet'
+            { Invoke-Expression $example } | Should -Not -Throw
         }
     }
 
@@ -114,16 +120,6 @@ Describe 'bin/haul.ps1 with the real module' {
         $LASTEXITCODE | Should -Be 0
         $output | Should -BeExactly 'Menu not implemented yet'
         "$env:APPDATA\Haul\config.json" | Should -Exist
-    }
-
-    It 'prints a command that gives the same command when pasted back' {
-        $run = "function haul { & '$($entry.Replace("'", "''"))' @args }; "
-        $typed = "haul 'https://example.com/a?x=1&y=2' -x 4 -n 'it''s.zip'"
-        $first = & $pwsh -NoProfile -Command ($run + $typed)
-        $first | Should -BeExactly "haul 'https://example.com/a?x=1&y=2' -n 'it''s.zip' -x '4'",
-            'Downloading is not implemented yet'
-        $second = & $pwsh -NoProfile -Command ($run + $first[0])
-        $second | Should -BeExactly $first
     }
 
     It 'fails with a clear message for --name with two links' {

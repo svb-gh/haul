@@ -29,8 +29,18 @@ function Invoke-Haul {
             return
         }
         Test-HaulOptions -Options $options
-        Format-HaulCommand -Options $options
-        'Downloading is not implemented yet'
+        if ($options.Urls.Count -gt 1) {
+            Write-Warning 'Only the first link is downloaded for now.'
+        }
+
+        $result = Use-HaulKeepAwake { Invoke-HaulItem -Options $options -Url $options.Urls[0] }
+        switch ($result.Status) {
+            'done' { "Done. $($result.Message)" }
+            'conflict' { $result.Message }
+            'stopped' { "Stopped. $($result.Message)" }
+            default { "Failed. $($result.Message)" }
+        }
+        Invoke-HaulSound -Success ($result.Status -eq 'done')
     } finally {
         [Console]::OutputEncoding = $previousEncoding
     }

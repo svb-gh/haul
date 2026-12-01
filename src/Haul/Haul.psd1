@@ -19,6 +19,12 @@
         'Get-Aria2Arguments'
         'Get-Aria2Category'
         'Invoke-Aria2Download'
+        'Test-HaulHtml'
+        'Resolve-HaulConflict'
+        'Move-HaulFile'
+        'Invoke-HaulItem'
+        'Use-HaulKeepAwake'
+        'Invoke-HaulSound'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()
