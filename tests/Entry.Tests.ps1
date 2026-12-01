@@ -14,88 +14,35 @@ Describe 'bin/haul.ps1 argument passing' {
         Copy-Item -LiteralPath $entry -Destination (Join-Path $app 'bin')
         Set-Content (Join-Path $moduleDir 'Haul.psd1') `
             "@{ RootModule = 'Haul.psm1'; ModuleVersion = '0.0.1'; FunctionsToExport = 'Invoke-Haul' }"
-        # The stand-in declares the script's own parameter block, so every parameter is covered.
-        $ast = [Management.Automation.Language.Parser]::ParseFile($entry, [ref]$null, [ref]$null)
-        Set-Content (Join-Path $moduleDir 'Haul.psm1') @"
+        # Returns each argument as text. A comma list stays one array.
+        Set-Content (Join-Path $moduleDir 'Haul.psm1') @'
 function Invoke-Haul {
-    [CmdletBinding()]
-    $($ast.ParamBlock.Extent.Text)
-    `$PSBoundParameters
+    foreach ($argument in $args) {
+        if ($argument -is [array]) { , [string[]]$argument } else { [string]$argument }
+    }
 }
-"@
+'@
         $probe = Join-Path $app 'bin\haul.ps1'
     }
     AfterAll {
         Remove-Module Haul -Force -ErrorAction SilentlyContinue
     }
 
-    It 'passes several positional values in order' {
-        $links = 'https://example.com/a?x=1&y=%20!^', 'https://example.com/b', 'https://example.com/c'
-        $got = & $probe $links[0] $links[1] $links[2]
-        $got.Url | Should -BeExactly $links
-        $got.Keys | Should -Be 'Url'
+    It 'passes links and flags on as typed, in order' {
+        $got = & $probe 'https://example.com/a?x=1&y=%20!^' -o "C:\it's [1] zażółć 日本" -x 4 -ua 'c' -h -H `
+            --name=it.zip --disable-ipv6
+        $got | Should -BeExactly 'https://example.com/a?x=1&y=%20!^', '-o', "C:\it's [1] zażółć 日本",
+            '-x', '4', '-ua', 'c', '-h', '-H', '--name=it.zip', '--disable-ipv6'
     }
 
-    It 'passes named parameters, aliases, lists and switches' {
-        $got = & $probe 'https://example.com/a' -Out "C:\it's [1] zażółć 日本" -x 4 `
-            -Header 'Cookie: a=b', 'X-Test: 1' -DisableIpv6 -AllowHtml
-        $got.Url | Should -BeExactly 'https://example.com/a'
-        $got.Out | Should -BeExactly "C:\it's [1] zażółć 日本"
-        $got.Connections | Should -Be 4
-        $got.Header | Should -BeExactly 'Cookie: a=b', 'X-Test: 1'
-        $got.DisableIpv6.IsPresent | Should -BeTrue
-        $got.AllowHtml.IsPresent | Should -BeTrue
+    It 'passes a comma list as one argument' {
+        $got = @(& $probe --header 'Cookie: a=b', 'X-Test: 1')
+        $got.Count | Should -Be 2
+        $got[1] | Should -BeExactly 'Cookie: a=b', 'X-Test: 1'
     }
 
-    It 'passes every short alias' {
-        $got = & $probe -o 'a' -n 'b' -r 'https://example.com/r' -x 2 -ua 'c' -e 'd' -h
-        $got.Keys | Sort-Object | Should -Be 'Connections', 'Extract', 'Help', 'Name', 'Out', 'Referer', 'UserAgent'
-        $got.Help.IsPresent | Should -BeTrue
-    }
-
-    # With @args, this arrived as a switch that was on, plus a second link "False".
-    It 'passes a switch that is explicitly off' {
-        $got = & $probe 'https://example.com/a' -DisableIpv6:$false -AllowHtml:$true
-        $got.Url | Should -BeExactly 'https://example.com/a'
-        $got.DisableIpv6.IsPresent | Should -BeFalse
-        $got.AllowHtml.IsPresent | Should -BeTrue
-    }
-
-    It 'passes only what was given' {
-        $got = & $probe
-        $got.Count | Should -Be 0
-    }
-
-    It 'passes named parameters given before the links' {
-        $got = & $probe -o 'C:\data' 'https://example.com/a' 'https://example.com/b'
-        $got.Out | Should -BeExactly 'C:\data'
-        $got.Url | Should -BeExactly 'https://example.com/a', 'https://example.com/b'
-    }
-
-    It 'keeps a quoted value that starts with a dash as a value' {
-        $got = & $probe -Name '-DisableIpv6'
-        $got.Name | Should -BeExactly '-DisableIpv6'
-        $got.ContainsKey('DisableIpv6') | Should -BeFalse
-    }
-}
-
-Describe 'bin/haul.ps1 parameters' {
-    BeforeAll {
-        Import-Module (Join-Path $PSScriptRoot '..\src\Haul\Haul.psd1') -Force
-
-        # Name, type, aliases and position of every parameter, common ones included.
-        function Get-ParameterSummary([Management.Automation.CommandInfo]$Command) {
-            $Command.Parameters.Values | Sort-Object Name | ForEach-Object {
-                $positions = $_.ParameterSets.Values.Position -join ','
-                "$($_.Name) [$($_.ParameterType.Name)] aliases=$($_.Aliases -join ',') position=$positions " +
-                    "rest=$($_.ParameterSets.Values.ValueFromRemainingArguments -join ',')"
-            }
-        }
-    }
-
-    It 'are the same as those of Invoke-Haul' {
-        Get-ParameterSummary (Get-Command $entry) |
-            Should -BeExactly (Get-ParameterSummary (Get-Command Invoke-Haul))
+    It 'passes nothing when nothing is given' {
+        @(& $probe).Count | Should -Be 0
     }
 }
 
@@ -115,26 +62,76 @@ Describe 'bin/haul.ps1 with the real module' {
         $env:LOCALAPPDATA = $savedLocalAppData
     }
 
-    It 'prints the version, run from another folder' {
+    It 'prints the version, run from another folder, without creating the config' {
         Push-Location $TestDrive
         try {
-            $output = & $pwsh -NoProfile -File $entry -Version
+            $output = & $pwsh -NoProfile -File $entry --version
         } finally {
             Pop-Location
         }
         $LASTEXITCODE | Should -Be 0
         $output | Should -BeExactly 'haul 0.1.0'
+        "$env:APPDATA\Haul\config.json" | Should -Not -Exist
     }
 
-    It 'says anything else is not implemented and creates the config: haul <_>' -ForEach @(
-        ''
-        '-Help'
-        "'https://example.com/a' 'https://example.com/b' -o 'C:\data' -DisableIpv6"
-    ) {
-        $output = & $pwsh -NoProfile -Command "& '$($entry.Replace("'", "''"))' $_"
+    It 'shows help with the real paths, under 80 columns: haul <_>' -ForEach '-h', '--help' {
+        $output = & $pwsh -NoProfile -File $entry $_
         $LASTEXITCODE | Should -Be 0
-        $output | Should -Be 'Not implemented yet', "Config: $env:APPDATA\Haul\config.json"
+        $text = $output -join "`n"
+        $text | Should -BeLike "*Quote links with single quotes in PowerShell.*"
+        foreach ($path in "$env:APPDATA\Haul\config.json", "$env:LOCALAPPDATA\Haul\logs",
+            "$env:LOCALAPPDATA\Haul\state") {
+            $output | Should -Contain "  $path"
+        }
+        foreach ($flag in '--out', '--name', '--referer', '--header', '--connections', '--user-agent',
+            '--disable-ipv6', '--allow-html', '--extract', '--help', '--version') {
+            @($output -match "^ +(-[a-z]+, +)?$flag(?![\w-])").Count | Should -Be 1 -Because "$flag has one line"
+        }
+        # The path lines are as long as the user's folders make them.
+        $output | Where-Object { $_ -notlike "*$root*" -and $_.Length -ge 80 } | Should -BeNullOrEmpty
+        @($output -like "  haul *https://example.com/*").Count | Should -Be 3
+    }
+
+    It 'shows help even when the config file is broken' {
+        $null = New-Item -ItemType Directory "$env:APPDATA\Haul"
+        Set-Content -LiteralPath "$env:APPDATA\Haul\config.json" 'oops'
+        $output = & $pwsh -NoProfile -File $entry -h
+        $LASTEXITCODE | Should -Be 0
+        $output | Should -Contain 'Usage:'
+    }
+
+    It 'gives examples that are valid' {
+        $examples = & $pwsh -NoProfile -File $entry -h | Where-Object { $_ -match '^  haul .*https:' }
+        foreach ($example in $examples) {
+            $output = & $pwsh -NoProfile -Command "& '$($entry.Replace("'", "''"))' $($example.Trim().Substring(5))"
+            $LASTEXITCODE | Should -Be 0
+            $output[-1] | Should -BeExactly 'Downloading is not implemented yet'
+        }
+    }
+
+    It 'says the menu is not implemented and creates the config' {
+        $output = & $pwsh -NoProfile -File $entry
+        $LASTEXITCODE | Should -Be 0
+        $output | Should -BeExactly 'Menu not implemented yet'
         "$env:APPDATA\Haul\config.json" | Should -Exist
+    }
+
+    It 'prints a command that gives the same command when pasted back' {
+        $run = "function haul { & '$($entry.Replace("'", "''"))' @args }; "
+        $typed = "haul 'https://example.com/a?x=1&y=2' -x 4 -n 'it''s.zip'"
+        $first = & $pwsh -NoProfile -Command ($run + $typed)
+        $first | Should -BeExactly "haul 'https://example.com/a?x=1&y=2' -n 'it''s.zip' -x '4'",
+            'Downloading is not implemented yet'
+        $second = & $pwsh -NoProfile -Command ($run + $first[0])
+        $second | Should -BeExactly $first
+    }
+
+    It 'fails with a clear message for --name with two links' {
+        $command = "& '$($entry.Replace("'", "''"))' 'https://example.com/a' 'https://example.com/b' -n x.zip"
+        $output = & $pwsh -NoProfile -Command $command 2>&1
+        $LASTEXITCODE | Should -Be 1
+        "$output" | Should -BeLike '*--name can only be used with exactly one link.*'
+        "$output" | Should -Not -BeLike '*not implemented*'
     }
 
     It "leaves no variables, preferences or output encoding behind in the caller's session" {

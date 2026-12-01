@@ -1,25 +1,9 @@
 function Invoke-Haul {
     <#
     .SYNOPSIS
-    Runs Haul. So far only -Version does something.
+    Runs Haul with command line arguments. 'haul --help' lists them.
     #>
-    # bin/haul.ps1 repeats this parameter block. Change both together; a test compares them.
-    [CmdletBinding()]
-    param(
-        [Parameter(Position = 0, ValueFromRemainingArguments)][string[]]$Url,
-        [Alias('o')][string]$Out,
-        [Alias('n')][string]$Name,
-        [Alias('r')][string]$Referer,
-        # No short alias: PowerShell ignores case, so -H would be the same as -h.
-        [string[]]$Header,
-        [Alias('x')][int]$Connections,
-        [Alias('ua')][string]$UserAgent,
-        [switch]$DisableIpv6,
-        [switch]$AllowHtml,
-        [Alias('e')][string]$Extract,
-        [Alias('h')][switch]$Help,
-        [switch]$Version
-    )
+    # No parameter block: Haul reads the arguments itself (see Options.ps1).
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
 
@@ -27,15 +11,26 @@ function Invoke-Haul {
     try {
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 
-        if ($Version) {
+        $bound = ConvertFrom-HaulArguments -Arguments $args
+        # Neither needs the config, so both work even when the config file is broken.
+        if ($bound.ContainsKey('Help')) {
+            Get-HaulHelp
+            return
+        }
+        if ($bound.ContainsKey('Version')) {
             "haul $($MyInvocation.MyCommand.Module.Version)"
             return
         }
 
         # Loading the config creates it on the first run.
-        $null = Get-HaulConfig
-        'Not implemented yet'
-        "Config: $((Get-HaulPaths).ConfigFile)"
+        $options = New-HaulOptions -Config (Get-HaulConfig) -Bound $bound
+        if ($options.Urls.Count -eq 0) {
+            'Menu not implemented yet'
+            return
+        }
+        Test-HaulOptions -Options $options
+        Format-HaulCommand -Options $options
+        'Downloading is not implemented yet'
     } finally {
         [Console]::OutputEncoding = $previousEncoding
     }
