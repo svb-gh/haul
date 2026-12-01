@@ -10,6 +10,11 @@
         'Get-HaulPaths'
         'Get-HaulPartialDir'
         'New-HaulItemId'
+        'ConvertFrom-HaulArguments'
+        'New-HaulOptions'
+        'Test-HaulOptions'
+        'ConvertTo-HaulQuoted'
+        'Format-HaulCommand'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()
