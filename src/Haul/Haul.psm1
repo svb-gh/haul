@@ -2,7 +2,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # A fixed order, so loading never depends on how the file system sorts names.
-foreach ($file in 'Paths.ps1', 'Config.ps1', 'Options.ps1', 'Invoke-Haul.ps1') {
+foreach ($file in 'Paths.ps1', 'Config.ps1', 'Options.ps1', 'Aria2.ps1', 'Invoke-Haul.ps1') {
     . (Join-Path $PSScriptRoot $file)
 }
 

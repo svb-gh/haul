@@ -15,6 +15,10 @@
         'Test-HaulOptions'
         'ConvertTo-HaulQuoted'
         'Format-HaulCommand'
+        'Find-Aria2'
+        'Get-Aria2Arguments'
+        'Get-Aria2Category'
+        'Invoke-Aria2Download'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()
