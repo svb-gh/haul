@@ -144,24 +144,125 @@ Describe 'Resolve-HaulConflict' {
 }
 
 Describe 'Remove-HaulFileToRecycleBin' {
-    It 'really puts a file in the Recycle Bin' {
-        $name = "haul-test-$([guid]::NewGuid().ToString('N'))"
-        $path = New-TextFile (Join-Path (New-Folder) "$name.txt")
-        InModuleScope Haul -Parameters @{ File = $path } { Remove-HaulFileToRecycleBin $File }
-        Test-Path -LiteralPath $path | Should -BeFalse
+    BeforeAll {
+        # The real function, on throwaway files only.
+        function Invoke-Recycle([string]$File) {
+            InModuleScope Haul -Parameters @{ File = $File } { Remove-HaulFileToRecycleBin $File }
+        }
 
-        # 10 is the Recycle Bin. Explorer settings decide whether a name shows its extension.
-        $items = @((New-Object -ComObject Shell.Application).Namespace(10).Items() |
-                Where-Object { $_.Name -like "$name*" })
-        try {
-            $items.Count | Should -Be 1
-        } finally {
-            # Only this test's own file: its data ($R...) and its record ($I...).
-            foreach ($item in $items) {
-                $record = Join-Path (Split-Path $item.Path) ((Split-Path $item.Path -Leaf) -replace '^\$R', '$I')
-                Remove-Item -LiteralPath $item.Path, $record -Force
+        # Checks that exactly one item with this name is in the Recycle Bin, then removes only it.
+        function Assert-InRecycleBin([string]$Name) {
+            # 10 is the Recycle Bin. Explorer settings decide whether a name shows its extension.
+            $items = @((New-Object -ComObject Shell.Application).Namespace(10).Items() |
+                    Where-Object { $_.Name -like "$Name*" })
+            try {
+                $items.Count | Should -Be 1
+            } finally {
+                # Its data ($R...) and its record ($I...).
+                foreach ($item in $items) {
+                    $record = Join-Path (Split-Path $item.Path) ((Split-Path $item.Path -Leaf) -replace '^\$R', '$I')
+                    Remove-Item -LiteralPath $item.Path, $record -Force
+                }
             }
         }
+
+        function Get-Names([string]$Folder) { @([IO.Directory]::GetFiles($Folder) | Split-Path -Leaf) }
+    }
+    BeforeEach {
+        $folder = New-Folder
+        $name = "haul-test-$([guid]::NewGuid().ToString('N'))"
+        $path = Join-Path $folder "$name.txt"
+    }
+
+    It 'really puts a file in the Recycle Bin, and leaves nothing behind' {
+        $null = New-TextFile $path
+        Invoke-Recycle $path
+        Get-Names $folder | Should -BeNullOrEmpty
+        Assert-InRecycleBin $name
+    }
+
+    It 'recycles a read-only file' {
+        $null = New-TextFile $path
+        [IO.File]::SetAttributes($path, 'ReadOnly')
+        Invoke-Recycle $path
+        Get-Names $folder | Should -BeNullOrEmpty
+        Assert-InRecycleBin $name
+    }
+
+    It 'recycles a file whose path is longer than 260 characters' {
+        $deep = $folder
+        foreach ($level in 1..6) { $deep = [IO.Path]::Combine($deep, 'd' * 40) }
+        $null = [IO.Directory]::CreateDirectory($deep)
+        $long = New-TextFile ([IO.Path]::Combine($deep, "$name.txt"))
+        $long.Length | Should -BeGreaterThan 260
+        Invoke-Recycle $long
+        Get-Names $deep | Should -BeNullOrEmpty
+        Assert-InRecycleBin $name
+    }
+
+    It 'keeps a file on a drive without a Recycle Bin, such as a subst drive' {
+        $null = New-TextFile $path 'old'
+        [IO.File]::SetAttributes($path, 'ReadOnly')
+        $letter = [char[]](90..68) | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+        $null = subst "${letter}:" $folder
+        $LASTEXITCODE | Should -Be 0
+        try {
+            { Invoke-Recycle "${letter}:\$name.txt" } | Should -Throw "*can't put*Recycle Bin, so it was kept*"
+        } finally {
+            $null = subst "${letter}:" /d
+        }
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'old'
+        [IO.File]::GetAttributes($path).HasFlag([IO.FileAttributes]::ReadOnly) | Should -BeTrue
+        Get-Names $folder | Should -BeExactly "$name.txt"
+        [IO.File]::SetAttributes($path, 'Normal')
+    }
+
+    It 'keeps a file that is too large for the Recycle Bin' {
+        # Larger than the whole drive, so no Recycle Bin on it can take the file. It is sparse:
+        # apart from the first bytes, it uses no disk space.
+        $null = New-TextFile $path 'old'
+        $null = fsutil sparse setflag $path
+        $LASTEXITCODE | Should -Be 0
+        $size = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($path)).TotalSize + 1GB
+        $stream = [IO.File]::OpenWrite($path)
+        try { $stream.SetLength($size) } finally { $stream.Dispose() }
+
+        try {
+            { Invoke-Recycle $path } | Should -Throw "*can't put*Recycle Bin, so it was kept*"
+            Get-Names $folder | Should -BeExactly "$name.txt"
+            [IO.FileInfo]::new($path).Length | Should -Be $size
+            $reader = [IO.File]::OpenRead($path)
+            try {
+                $start = [byte[]]::new(3)
+                $reader.ReadExactly($start, 0, 3)
+            } finally {
+                $reader.Dispose()
+            }
+            [Text.Encoding]::UTF8.GetString($start) | Should -BeExactly 'old'
+        } finally {
+            if (Test-Path -LiteralPath $path) { [IO.File]::Delete($path) }
+        }
+    }
+
+    It 'keeps a file that another program has open' {
+        $null = New-TextFile $path 'old'
+        $handle = [IO.File]::Open($path, 'Open', 'Read', 'None')
+        try {
+            { Invoke-Recycle $path } | Should -Throw "*Couldn't put*open in another program*"
+        } finally {
+            $handle.Dispose()
+        }
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'old'
+        Get-Names $folder | Should -BeExactly "$name.txt"
+    }
+
+    It "doesn't touch a file that can't get a second name" {
+        $null = New-TextFile $path 'old'
+        # 1 is what Windows answers where the file system has no hard links.
+        Mock -ModuleName Haul New-HaulHardLink { 1 }
+        { Invoke-Recycle $path } | Should -Throw '*left as it is*hard links*'
+        [IO.File]::ReadAllText($path) | Should -BeExactly 'old'
+        Get-Names $folder | Should -BeExactly "$name.txt"
     }
 }
 
@@ -359,6 +460,18 @@ Describe 'Downloading from start to finish' -Skip:$noServer {
             $result.Status | Should -BeExactly 'done'
             $result.File | Should -BeExactly (Join-Path $destination 'file (2).bin')
             Get-Sha $result.File | Should -BeExactly $hash
+            [IO.File]::ReadAllText($old) | Should -BeExactly 'old'
+        }
+
+        It "keeps both the old file and the download when R can't recycle" {
+            Mock -ModuleName Haul Remove-HaulFileToRecycleBin { throw "Windows can't recycle it." }
+            $null = New-Item -ItemType Directory -Path $destination
+            $old = New-TextFile (Join-Path $destination 'file.bin') 'old'
+            $result = Invoke-TestItem '/file.bin' -Extra @{ ChoiceProvider = { 'R' } }
+            $result.Status | Should -BeExactly 'conflict'
+            $result.File | Should -BeExactly (Join-Path $destination ".haul\$($result.ItemId)\file.bin")
+            Get-Sha $result.File | Should -BeExactly $hash
+            $result.Message | Should -BeLike "Windows can't recycle it. The download is in *"
             [IO.File]::ReadAllText($old) | Should -BeExactly 'old'
         }
 

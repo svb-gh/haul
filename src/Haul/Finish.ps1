@@ -67,17 +67,6 @@ function Read-HaulConflictChoice {
     }
 }
 
-# Separate, so tests can replace it.
-function Remove-HaulFileToRecycleBin {
-    param([string]$Path)
-
-    Add-Type -AssemblyName Microsoft.VisualBasic
-    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(
-        $Path,
-        [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
-        [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)
-}
-
 function Resolve-HaulConflict {
     <#
     .SYNOPSIS
@@ -86,6 +75,7 @@ function Resolve-HaulConflict {
     .DESCRIPTION
     If something already has the target's name, asks what to do: K returns a free name,
     R moves the existing file to the Recycle Bin, S returns $null. There is no timeout.
+    R throws, and keeps the existing file, if it can't be recycled. It never deletes for good.
     ChoiceProvider gets the file name and returns 'K', 'R' or 'S' instead of the question.
     #>
     [CmdletBinding()]
@@ -194,11 +184,18 @@ function Invoke-HaulItem {
                 'a referer or cookie. If the page is what you want, use --allow-html.'
         } else {
             $wanted = [IO.Path]::Combine($destination, [IO.Path]::GetFileName($download.File))
-            $target = Resolve-HaulConflict -Path $wanted -ChoiceProvider $ChoiceProvider
+            $target = $null
+            $reason = 'Skipped, because the file already exists.'
+            try {
+                $target = Resolve-HaulConflict -Path $wanted -ChoiceProvider $ChoiceProvider
+            } catch {
+                # The download is fine, only its name is taken. As a failure, it could be retried.
+                $reason = $_.Exception.Message
+            }
             if ($null -eq $target) {
                 $status = 'conflict'
                 $file = $download.File
-                $message = "Skipped, because the file already exists. The download is in '$file'."
+                $message = "$reason The download is in '$file'."
             } else {
                 Move-HaulFile -Source $download.File -Target $target
                 $status = 'done'
