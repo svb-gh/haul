@@ -139,19 +139,25 @@ function Get-Aria2Message {
     if ($ExitCode -eq 0) { $text } else { "$text (aria2 exit code $ExitCode)" }
 }
 
-# The last HTTP error status that this run added to the log, or 0. The log is shared by all runs
-# of an item, so reading starts where the run started.
-function Get-Aria2HttpStatus {
+# The log is shared by all runs of an item, so reading starts where the run started.
+function Read-Aria2LogTail {
     param([string]$LogFile, [long]$Offset)
 
-    if (-not [IO.File]::Exists($LogFile)) { return 0 }
+    if (-not [IO.File]::Exists($LogFile)) { return '' }
     $stream = [IO.FileStream]::new($LogFile, 'Open', 'Read', 'ReadWrite')
     try {
         $null = $stream.Seek($Offset, 'Begin')
-        $text = [IO.StreamReader]::new($stream).ReadToEnd()
+        [IO.StreamReader]::new($stream).ReadToEnd()
     } finally {
         $stream.Dispose()
     }
+}
+
+# The last HTTP error status that this run added to the log, or 0.
+function Get-Aria2HttpStatus {
+    param([string]$LogFile, [long]$Offset)
+
+    $text = Read-Aria2LogTail $LogFile $Offset
     # The whole phrase, because a link in the log may itself contain "status=".
     $found = [regex]::Matches($text, 'The response status is not successful\. status=([0-9]{3})')
     if ($found.Count -eq 0) { return 0 }
@@ -288,6 +294,12 @@ function Invoke-Aria2Download {
         $status = $exitCode -eq 22 ? (Get-Aria2HttpStatus $LogFile $logStart) : 0
         $category = Get-Aria2Category -ExitCode $exitCode -HttpStatus $status
         $message = Get-Aria2Message -ExitCode $exitCode -HttpStatus $status
+        # aria2 1.37.0 exits with a generic code when the control file's total length differs.
+        if ($exitCode -eq 1 -and (Read-Aria2LogTail $LogFile $logStart) -cmatch
+            '(?m)^\s*-> \[DefaultBtProgressInfoFile\.cc:\d+\] errorCode=1 total length mismatch\. expected: \d+, actual: \d+\r?$') {
+            $category = 'fatal'
+            $message = 'The new link points to a different file (size differs). The partial download was kept.'
+        }
     }
     if ($category -eq 'ok') {
         $files = @(Get-PartialFile $PartialDir)

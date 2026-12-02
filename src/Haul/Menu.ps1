@@ -137,6 +137,10 @@ function Show-HaulMenu {
         $InputProvider | Add-Member ScriptMethod ReadLine { Read-Host }
     }
 
+    $continue = $false
+    Show-HaulUnfinishedMenu -InputProvider $InputProvider -Continue ([ref]$continue)
+    if (-not $continue) { return }
+
     $Options.Urls = (Get-HaulClipboardLinks).Links
     $clipboardLinks = [Collections.Generic.HashSet[string]]::new($Options.Urls, [StringComparer]::Ordinal)
     if ($Options.Urls.Count -eq 0) {

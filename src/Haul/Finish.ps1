@@ -208,7 +208,9 @@ function Complete-HaulItem {
     $Item.Status = $Status
     $Item.LastCategory = $Category
     $Item.LastError = $Status -eq 'done' ? $null : $Message
-    $Item.File = $Status -eq 'conflict' ? $File : $null
+    if ($Status -ne 'stopped') {
+        $Item.File = $Status -eq 'conflict' ? $File : $null
+    }
     try {
         if ($Status -eq 'done') {
             Remove-HaulItemState -Id $Item.Id
@@ -224,7 +226,7 @@ function Complete-HaulItem {
 function Invoke-HaulItem {
     <#
     .SYNOPSIS
-    Downloads one link from start to finish, with retries.
+    Downloads one link from start to finish, or resumes a saved item, with retries.
 
     .DESCRIPTION
     Returns Status (done, failed or conflict), Category, File, Message, ItemId, Aria2Log and HaulLog.
@@ -238,8 +240,10 @@ function Invoke-HaulItem {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)]$Options,
-        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory, ParameterSetName = 'New')]$Options,
+        [Parameter(Mandatory, ParameterSetName = 'New')][string]$Url,
+        [Parameter(Mandatory, ParameterSetName = 'Resume')]$ExistingItem,
+        [Parameter(ParameterSetName = 'Resume')][string]$NewUrl,
         # Answers a file conflict instead of the console question. See Resolve-HaulConflict.
         [scriptblock]$ChoiceProvider,
         # Waits between attempts instead of the countdown. It gets the number of seconds.
@@ -248,20 +252,44 @@ function Invoke-HaulItem {
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
 
-    $item = $null
+    $item = $ExistingItem
     # These stay if the function ends early: for Ctrl+C, only the finally block is sure to run.
     $status = 'stopped'
     $category = 'stopped'
     $message = 'The download was stopped.'
     $file = $null
     try {
-        $item = New-HaulItemState -Options $Options -Url $Url
-        Save-HaulItemState -Item $item
-        Write-HaulLog -Item $item -Message 'Item created.'
-        $null = [IO.Directory]::CreateDirectory($item.PartialDir)
+        $download = $null
+        if ($item) {
+            $item.Attempts = 0
+            $Options = $item.Options.PSObject.Copy()
+            if (-not [IO.Directory]::Exists($item.PartialDir)) {
+                Write-Warning 'The partial folder is missing. Starting the download over.'
+            } elseif ($item.Status -in 'conflict', 'stopped' -and [IO.File]::Exists($item.File)) {
+                $download = @{ Category = 'ok'; File = $item.File }
+            } else {
+                $files = @(Get-PartialFile $item.PartialDir)
+                if ($files.Count -eq 1 -and [IO.File]::Exists("$($files[0]).aria2")) {
+                    # The new URL or response can name the file differently. Use the existing control file.
+                    $Options.Name = [IO.Path]::GetFileName($files[0])
+                } elseif ($NewUrl -and $files.Count -gt 0) {
+                    throw 'Cannot verify the size of the partial download without its aria2 control file. The partial download was kept.'
+                }
+            }
+            if ($NewUrl -and -not $download) { $item.Url = $NewUrl }
+            Write-HaulLog -Item $item -Message 'Item resumed.'
+        } else {
+            $item = New-HaulItemState -Options $Options -Url $Url
+            Save-HaulItemState -Item $item
+            Write-HaulLog -Item $item -Message 'Item created.'
+        }
 
-        $download = Invoke-HaulAttempts -Item $item -Options $Options -Retry (Get-HaulConfig).retry `
-            -SleepAction $SleepAction
+        if (-not $download) {
+            $item.File = $null
+            $null = [IO.Directory]::CreateDirectory($item.PartialDir)
+            $download = Invoke-HaulAttempts -Item $item -Options $Options -Retry (Get-HaulConfig).retry `
+                -SleepAction $SleepAction
+        }
         if ($download.Category -eq 'stopped') {
             throw [OperationCanceledException]::new($message)
         }
@@ -287,6 +315,8 @@ function Invoke-HaulItem {
                 $message = 'The result is an HTML page, not a file. The link probably expired or ' +
                     'needs a referer or cookie. If the page is what you want, use --allow-html.'
             } else {
+                # If Ctrl+C interrupts the conflict prompt, the complete file can still be reused.
+                $item.File = $download.File
                 $wanted = [IO.Path]::Combine($item.Destination, [IO.Path]::GetFileName($download.File))
                 # Passes the question on, and logs the answer. It copies ChoiceProvider because
                 # Resolve-HaulConflict has a variable of that name, which this block would see.

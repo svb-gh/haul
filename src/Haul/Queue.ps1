@@ -27,29 +27,49 @@ function Get-HaulClipboardLinks {
     $result
 }
 
+function Get-HaulDownloadName {
+    param([string]$Url, [string]$Name)
+
+    if ($Name) { return $Name }
+    $uri = $null
+    if ([uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$uri)) {
+        $leaf = [uri]::UnescapeDataString(($uri.AbsolutePath.TrimEnd('/') -split '/')[-1])
+        if ($leaf) { return $leaf }
+        return $uri.Host
+    }
+    ($Url -split '[?#]', 2)[0]
+}
+
 function Invoke-HaulQueue {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)]$Options)
+    [CmdletBinding(DefaultParameterSetName = 'New')]
+    param(
+        [Parameter(Mandatory, ParameterSetName = 'New')]$Options,
+        [Parameter(Mandatory, ParameterSetName = 'Resume')][object[]]$Items,
+        [Parameter(ParameterSetName = 'Resume')][string]$NewUrl,
+        [Parameter(ParameterSetName = 'Resume')][ref]$Stopped
+    )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
 
     $rows = [Collections.Generic.List[object]]::new()
     $failureLogs = [Collections.Generic.List[string]]::new()
     $finished = $false
+    $resuming = $PSCmdlet.ParameterSetName -eq 'Resume'
+    $entries = if ($resuming) { $Items } else { $Options.Urls }
+    $entries = @($entries)
     try {
         Use-HaulKeepAwake {
-            foreach ($url in $Options.Urls) {
+            foreach ($entry in $entries) {
                 $number = $rows.Count + 1
-                $name = $Options.Name
-                if (-not $name) {
-                    $uri = $null
-                    if ([uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri)) {
-                        $name = [uri]::UnescapeDataString(($uri.AbsolutePath.TrimEnd('/') -split '/')[-1])
-                        if (-not $name) { $name = $uri.Host }
-                    }
-                    if (-not $name) { $name = ($url -split '[?#]', 2)[0] }
+                if ($resuming) {
+                    $name = Get-HaulDownloadName $entry.Url $entry.Options.Name
+                    $arguments = @{ ExistingItem = $entry }
+                    if ($NewUrl) { $arguments.NewUrl = $NewUrl }
+                } else {
+                    $name = Get-HaulDownloadName $entry $Options.Name
+                    $arguments = @{ Options = $Options; Url = $entry }
                 }
-                Write-Host "[$number/$($Options.Urls.Count)] $name"
+                Write-Host "[$number/$($entries.Count)] $name"
                 $row = [pscustomobject]@{
                     '#' = $number; File = $name; Status = 'stopped'; 'Bytes' = '-'
                     Duration = ''; Message = 'The download was stopped.'
@@ -58,7 +78,7 @@ function Invoke-HaulQueue {
 
                 $clock = [Diagnostics.Stopwatch]::StartNew()
                 try {
-                    $result = Invoke-HaulItem -Options $Options -Url $url
+                    $result = Invoke-HaulItem @arguments
                     $row.Status = $result.Status
                     $row.Message = if ($result.Status -eq 'done') { '' } else { $result.Message }
                     if ($result.Status -eq 'failed') {
@@ -91,7 +111,8 @@ function Invoke-HaulQueue {
             $fileWidth = [Math]::Max($fileWidth, $row.File.Length)
             $durationWidth = [Math]::Max($durationWidth, $row.Duration.Length)
         }
-        $success = $finished -and $counts.done -eq $Options.Urls.Count
+        if ($Stopped) { $Stopped.Value = $counts.stopped -gt 0 }
+        $success = $finished -and $counts.done -eq $entries.Count
         # Build the table without a formatting pipeline, which Ctrl+C may have stopped.
         $layout = "{0,4}  {1,-$fileWidth}  {2,-8}  {3,12}  {4,-$durationWidth}  {5}"
         $summary = [Collections.Generic.List[string]]::new()
