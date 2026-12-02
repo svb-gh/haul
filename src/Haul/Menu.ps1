@@ -52,9 +52,9 @@ function Edit-HaulMenuOptions {
             '6' = @('UserAgent', 'User-Agent')
             '7' = @('DisableIpv6', 'Disable IPv6')
             '8' = @('AllowHtml', 'Allow HTML')
+            '9' = @('Extract', 'Extract to')
         }
         if ($Options.Urls.Count -ne 1) { $fields.Remove('2') }
-        # T15 can expose Extract here once the queue can extract archives.
         foreach ($number in $fields.Keys) {
             $key, $label = $fields[$number]
             $value = if ($key -eq 'Headers') { $Options.Headers.Count } else { $Options.$key }
@@ -96,11 +96,15 @@ function Edit-HaulMenuOptions {
                 $current = $Options.$key
                 if ($null -eq $current) { $current = '(empty)' }
                 $hint = 'Enter to keep, - to reset'
+                if ($key -eq 'Extract') { $hint = 'Enter to turn off' }
                 if ($Options.$key -is [bool]) { $hint = "true/false, $hint" }
                 Write-Host "$label [$current] ($hint)"
                 $value = $InputProvider.ReadLine()
-                if (-not $value) { continue }
-                if ($value -eq '-') {
+                if ($key -eq 'Extract' -and [string]::IsNullOrWhiteSpace($value)) {
+                    $value = $null
+                } elseif (-not $value) {
+                    continue
+                } elseif ($value -eq '-') {
                     $value = $Options.Defaults.$key
                 } elseif ($key -eq 'Connections') {
                     $integer = 0

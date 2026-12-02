@@ -54,6 +54,7 @@ function Invoke-HaulQueue {
     $rows = [Collections.Generic.List[object]]::new()
     $failureLogs = [Collections.Generic.List[string]]::new()
     $finished = $false
+    $extractionInterrupted = $false
     $resuming = $PSCmdlet.ParameterSetName -eq 'Resume'
     $entries = if ($resuming) { $Items } else { $Options.Urls }
     $entries = @($entries)
@@ -64,15 +65,17 @@ function Invoke-HaulQueue {
                 if ($resuming) {
                     $name = Get-HaulDownloadName $entry.Url $entry.Options.Name
                     $arguments = @{ ExistingItem = $entry }
+                    $itemOptions = $entry.Options
                     if ($NewUrl) { $arguments.NewUrl = $NewUrl }
                 } else {
                     $name = Get-HaulDownloadName $entry $Options.Name
                     $arguments = @{ Options = $Options; Url = $entry }
+                    $itemOptions = $Options
                 }
                 Write-Host "[$number/$($entries.Count)] $name"
                 $row = [pscustomobject]@{
                     '#' = $number; File = $name; Status = 'stopped'; 'Bytes' = '-'
-                    Duration = ''; Message = 'The download was stopped.'
+                    Duration = ''; Extract = '-'; Message = 'The download was stopped.'
                 }
                 $rows.Add($row)
 
@@ -93,12 +96,24 @@ function Invoke-HaulQueue {
                         $file = [IO.FileInfo]::new($result.File)
                         if ($file.Exists) { $row.Bytes = $file.Length }
                     }
+                    if ($row.Status -eq 'done' -and $result.File -and
+                        $itemOptions.PSObject.Properties['Extract'] -and $itemOptions.Extract) {
+                        $extraction = Expand-HaulArchive -Archive $result.File -To $itemOptions.Extract -Item $result
+                        if ($extraction) {
+                            $row.Extract = $extraction.Status
+                            $row.Message = $extraction.Message
+                        }
+                    }
                 } catch [OperationCanceledException] {
                     $row.Message = $_.Exception.Message
+                    if ($row.Status -eq 'done') {
+                        $row.Extract = 'extract-failed'
+                        $extractionInterrupted = $true
+                    }
                 } finally {
                     $row.Duration = $clock.Elapsed.ToString('c') -replace '\.\d+$', ''
                 }
-                if ($row.Status -eq 'stopped') { break }
+                if ($row.Status -eq 'stopped' -or $extractionInterrupted) { break }
             }
         }
         $finished = $true
@@ -106,23 +121,27 @@ function Invoke-HaulQueue {
         $counts = [ordered]@{ done = 0; failed = 0; conflict = 0; stopped = 0 }
         $fileWidth = 4
         $durationWidth = 8
+        $extractWidth = 7
+        $extractionFailed = $false
         foreach ($row in $rows) {
             $counts[$row.Status]++
             $fileWidth = [Math]::Max($fileWidth, $row.File.Length)
             $durationWidth = [Math]::Max($durationWidth, $row.Duration.Length)
+            $extractWidth = [Math]::Max($extractWidth, $row.Extract.Length)
+            if ($row.Extract -notin '-', 'extracted') { $extractionFailed = $true }
         }
-        if ($Stopped) { $Stopped.Value = $counts.stopped -gt 0 }
-        $success = $finished -and $counts.done -eq $entries.Count
+        if ($Stopped) { $Stopped.Value = $counts.stopped -gt 0 -or $extractionInterrupted }
+        $downloadsSucceeded = $finished -and $counts.done -eq $entries.Count
         # Build the table without a formatting pipeline, which Ctrl+C may have stopped.
-        $layout = "{0,4}  {1,-$fileWidth}  {2,-8}  {3,12}  {4,-$durationWidth}  {5}"
+        $layout = "{0,4}  {1,-$fileWidth}  {2,-8}  {3,12}  {4,-$durationWidth}  {5,-$extractWidth}  {6}"
         $summary = [Collections.Generic.List[string]]::new()
-        $summary.Add(($layout -f '#', 'File', 'Status', 'Bytes', 'Duration', 'Message'))
+        $summary.Add(($layout -f '#', 'File', 'Status', 'Bytes', 'Duration', 'Extract', 'Message'))
         foreach ($row in $rows) {
-            $summary.Add(($layout -f $row.'#', $row.File, $row.Status, $row.Bytes, $row.Duration, $row.Message).TrimEnd())
+            $summary.Add(($layout -f $row.'#', $row.File, $row.Status, $row.Bytes, $row.Duration, $row.Extract, $row.Message).TrimEnd())
         }
         $summary.Add("done: $($counts.done), failed: $($counts.failed), conflict: $($counts.conflict), stopped: $($counts.stopped)")
         $summary.AddRange($failureLogs)
-        if (-not $success) {
+        if (-not $downloadsSucceeded -and -not $extractionInterrupted) {
             $summary.Add('Run haul to resume, replace links, or discard unfinished items.')
         }
         if ($finished) {
@@ -131,6 +150,6 @@ function Invoke-HaulQueue {
             # PowerShell can stop the pipeline itself on Ctrl+C. The host can still display the summary.
             foreach ($line in $summary) { $Host.UI.WriteLine($line) }
         }
-        Invoke-HaulSound -Success $success
+        Invoke-HaulSound -Success ($downloadsSucceeded -and -not $extractionFailed)
     }
 }

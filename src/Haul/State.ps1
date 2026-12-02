@@ -30,6 +30,9 @@ function New-HaulItemState {
     $id = New-HaulItemId
     # Absolute, so the item can be continued from another folder.
     $destination = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Options.Out)
+    if ($kept['Extract']) {
+        $kept['Extract'] = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($kept['Extract'])
+    }
     $logDir = (Get-HaulPaths).LogDir
     # UTC, so the order of items doesn't change when the clocks do.
     $now = [datetime]::UtcNow

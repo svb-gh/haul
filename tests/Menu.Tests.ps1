@@ -69,6 +69,20 @@ Describe 'Show-HaulMenu' {
         Mock -ModuleName Haul Invoke-HaulQueue {}
     }
 
+    It 'sets the extraction folder in option 9 and clears it on a blank answer' {
+        $screen = Invoke-TestMenu -Keys E, '9', Enter, Enter -Lines 'D:\Archives'
+        $screen -join "`n" | Should -Match "Command: .* -e 'D:\\Archives'"
+        Should -Invoke -ModuleName Haul Invoke-HaulQueue -Exactly -Times 1 -ParameterFilter {
+            $Options.Extract -eq 'D:\Archives'
+        }
+
+        $screen = Invoke-TestMenu -Keys E, '9', '9', Enter, Enter -Lines 'D:\Archives', ''
+        $screen -join "`n" | Should -Not -Match 'Command: .* -e '
+        Should -Invoke -ModuleName Haul Invoke-HaulQueue -Exactly -Times 1 -ParameterFilter {
+            $null -eq $Options.Extract
+        }
+    }
+
     It 'starts with links from a mixed clipboard when Enter is pressed' {
         Invoke-TestMenu -Keys Enter | Should -Contain 'Links (from clipboard):'
         Should -Invoke -ModuleName Haul Invoke-HaulQueue -Exactly -Times 1 -ParameterFilter {

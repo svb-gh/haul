@@ -109,6 +109,27 @@ Describe 'Invoke-HaulQueue' {
         Should -Invoke -ModuleName Haul Invoke-HaulSound -Exactly -Times 1 -ParameterFilter { -not $Success }
         Should -Invoke -ModuleName Haul Invoke-HaulSound -Exactly -Times 1
     }
+
+    It 'extracts a completed archive before the next download and keeps its done status on failure' {
+        $options | Add-Member NoteProperty Extract $TestDrive
+        $options.Urls = @('https://example.com/first.zip', 'https://example.com/second.bin')
+        $steps = [Collections.Generic.List[string]]::new()
+        Mock -ModuleName Haul Invoke-HaulItem {
+            $steps.Add($Url)
+            [pscustomobject]@{ Status = 'done'; File = Join-Path $TestDrive ([uri]$Url).Segments[-1]; Message = '' }
+        }
+        Mock -ModuleName Haul Expand-HaulArchive {}
+        Mock -ModuleName Haul Expand-HaulArchive -ParameterFilter { $Archive -like '*.zip' } {
+            $steps.Add('extract')
+            @{ Status = 'damaged'; Message = 'Unexpected end of archive' }
+        }
+
+        $output = @(Invoke-HaulQueue -Options $options)
+        $steps.ToArray() | Should -BeExactly $options.Urls[0], 'extract', $options.Urls[1]
+        $output -join "`n" | Should -Match 'first\.zip\s+done\s+.*damaged\s+Unexpected end of archive'
+        $output | Should -Contain 'done: 2, failed: 0, conflict: 0, stopped: 0'
+        Should -Invoke -ModuleName Haul Invoke-HaulSound -Exactly -Times 1 -ParameterFilter { -not $Success }
+    }
 }
 
 Describe 'Haul downloads from the test server as a queue' -Skip:$noServer {

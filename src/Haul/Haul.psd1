@@ -25,6 +25,7 @@
         'Invoke-HaulItem'
         'Get-HaulClipboardLinks'
         'Invoke-HaulQueue'
+        'Expand-HaulArchive'
         'New-HaulItemState'
         'Save-HaulItemState'
         'Get-HaulItemState'
