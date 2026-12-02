@@ -1,9 +1,8 @@
-# Private, never published: agent instructions, plan, findings, owner notes, bootstrap task files
+# Private, never published: agent instructions, plan, findings, owner notes
 AGENTS.md
 CLAUDE.md
 .dev/
 .private/
-.tasks/
 .claude/
 
 # Download leftovers and runtime data, in case a test writes into the repo
