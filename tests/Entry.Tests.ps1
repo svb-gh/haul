@@ -70,8 +70,17 @@ Describe 'bin/haul.ps1 with the real module' {
             Pop-Location
         }
         $LASTEXITCODE | Should -Be 0
-        $output | Should -BeExactly 'haul 0.1.0'
+        $version = (Import-PowerShellDataFile (Join-Path $PSScriptRoot '..\src\Haul\Haul.psd1')).ModuleVersion
+        $output | Should -BeExactly "haul $version"
         "$env:APPDATA\Haul\config.json" | Should -Not -Exist
+    }
+
+    # The manifest is the only place the version is set; a release without notes is a mistake.
+    It 'has a changelog entry for the manifest version' {
+        $version = (Import-PowerShellDataFile (Join-Path $PSScriptRoot '..\src\Haul\Haul.psd1')).ModuleVersion
+        $version | Should -Match '^\d+\.\d+\.\d+$'
+        $changelog = Get-Content -Raw (Join-Path $PSScriptRoot '..\CHANGELOG.md')
+        $changelog | Should -Match "(?m)^## \[$([regex]::Escape($version))\] - \d{4}-\d{2}-\d{2}$"
     }
 
     It 'shows help with the real paths, under 80 columns: haul <_>' -ForEach '-h', '--help' {

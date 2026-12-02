@@ -1,14 +1,30 @@
 # Haul
 
-Terminal download manager for Windows, built on aria2.
+A terminal download manager for Windows, built on aria2.
 
-> Unfinished personal project. Windows 11 and PowerShell 7 only. No support, no stability promises.
+Copy some links, type `haul`, press Enter. Haul downloads them one after another, resumes what gets interrupted, and tells you at the end what worked and what didn't.
+
+> A personal project, shared as is. Windows 11 and PowerShell 7 only. No support is offered.
+
+## Why
+
+Big downloads from file hosts often go wrong. A browser download stops halfway and starts over from zero. A link expires overnight. The host saves an error page and names it as if it were the file. The PC goes to sleep in the middle.
+
+[aria2](https://aria2.github.io/) solves most of the download part: it's fast, uses several connections and can resume. But it has hundreds of options, and you have to remember the right ones every time. Haul wraps aria2 with a fixed set of good defaults and adds what's missing around it:
+
+- links come from the clipboard, so there's nothing to type
+- several links form a queue, and one failure doesn't stop the rest
+- unfinished downloads are remembered, so you can resume them later or continue them with a fresh link
+- a web page saved instead of the file is caught and reported
+- an existing file is never overwritten without asking
+- archives can be extracted when the download finishes
+- the PC stays awake until the queue is done, and a sound tells you it's over
 
 ## Requirements
 
-- PowerShell 7
-- aria2 (installed separately)
-- 7-Zip or a compatible tool, for extraction
+- Windows 11 and PowerShell 7.4 or later
+- aria2
+- 7-Zip or NanaZip, only for extraction
 
 ## Install
 
@@ -27,16 +43,16 @@ Run these in PowerShell 7:
    winget install aria2.aria2
    ```
 
-3. Add Haul's `bin` folder to your user PATH. The script asks before it changes anything, and `-Uninstall` removes the folder again.
+3. Add Haul's `bin` folder to your user PATH. The script asks before it changes anything.
 
    ```powershell
    ./tools/Install-HaulPath.ps1
    ```
 
-4. Open a new terminal and run:
+4. Open a new terminal and check it works:
 
    ```powershell
-   haul --help
+   haul --version
    ```
 
 ## Usage
@@ -54,11 +70,45 @@ Command: haul 'https://example.com/file.zip'
 
 In the options editor, press Enter at a prompt to keep the current value or type `-` to reset it to its default.
 
-To start immediately, quote the links and pass any options on the command line.
+To start immediately, quote the links and pass any options on the command line. `haul --help` lists every option.
 
 ```powershell
 haul 'https://example.com/file.zip' -o 'D:\Files' -x 4
 ```
+
+If a download is interrupted or fails, run `haul` again. It lists the unfinished downloads first and offers to resume each one, continue it with a new link (when the old one expired), or discard it.
+
+## Configuration
+
+The first run creates a config file at `%APPDATA%\Haul\config.json` with the defaults: destination folder, connections, sound, IPv6, User-Agent, retries, stall timeout and extractor. Edit it to set your own defaults. Options on the command line or in the menu override them for one run.
+
+Logs are kept in `%LOCALAPPDATA%\Haul\logs`. They contain the links you downloaded.
+
+## Updating
+
+```powershell
+git pull
+```
+
+Then check [CHANGELOG.md](CHANGELOG.md) for what changed.
+
+## Uninstall
+
+```powershell
+./tools/Install-HaulPath.ps1 -Uninstall
+```
+
+Then delete the repository folder, and `%APPDATA%\Haul` and `%LOCALAPPDATA%\Haul` if you don't want to keep the config and logs.
+
+## Versioning
+
+Haul uses version numbers in the form `MAJOR.MINOR.PATCH`, following Semantic Versioning (semver.org). `haul --version` shows the installed one. The flags, the config file and the menu count as Haul's interface:
+
+- **MAJOR** goes up when something that worked before stops working the same way: a flag or config key is removed or renamed, its meaning changes, or unfinished downloads from the previous version can no longer be resumed.
+- **MINOR** goes up for new features, such as a new flag, config key or menu option. Everything that worked before keeps working.
+- **PATCH** goes up for bug fixes and clearer messages or help text, with no new features.
+
+Changes that only touch tests or developer tools don't need a new version. Each version is a git tag (`v1.0.0`) with a GitHub release, and [CHANGELOG.md](CHANGELOG.md) lists what changed in each one.
 
 ## License
 
