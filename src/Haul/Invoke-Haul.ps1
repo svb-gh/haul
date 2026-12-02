@@ -24,35 +24,24 @@ function Invoke-Haul {
 
         # Loading the config creates it on the first run.
         $options = New-HaulOptions -Config (Get-HaulConfig) -Bound $bound
-        if ($options.Urls.Count -eq 0) {
+        if ($args.Count -eq 0) {
             'Menu not implemented yet'
             return
         }
-        Test-HaulOptions -Options $options
-        if ($options.Urls.Count -gt 1) {
-            Write-Warning 'Only the first link is downloaded for now.'
-        }
-
-        try {
-            $result = Use-HaulKeepAwake { Invoke-HaulItem -Options $options -Url $options.Urls[0] }
-        } catch [OperationCanceledException] {
-            "Stopped. $($_.Exception.Message)"
-            Invoke-HaulSound -Success $false
-            return
-        }
-        switch ($result.Status) {
-            'done' { "Done. $($result.Message)" }
-            'conflict' { $result.Message }
-            default {
-                "Failed ($($result.Category)): $($result.Message)"
-                # There are no logs if the item couldn't even be created.
-                if ($result.ItemId) {
-                    "  aria2 log: $($result.Aria2Log)"
-                    "  Haul log:  $($result.HaulLog)"
-                }
+        $fromClipboard = $options.Urls.Count -eq 0
+        if ($fromClipboard) {
+            $clipboard = Get-HaulClipboardLinks
+            if ($clipboard.Links.Count -eq 0 -or $clipboard.NonLinks -ne 0) {
+                throw "No links given and the clipboard doesn't contain only links. Run haul without options to open the menu."
             }
+            $options.Urls = $clipboard.Links
         }
-        Invoke-HaulSound -Success ($result.Status -eq 'done')
+        Test-HaulOptions -Options $options
+        if ($fromClipboard) {
+            "Using $($options.Urls.Count) link(s) from the clipboard:"
+            $options.Urls
+        }
+        Invoke-HaulQueue -Options $options
     } finally {
         [Console]::OutputEncoding = $previousEncoding
     }

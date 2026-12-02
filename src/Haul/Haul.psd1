@@ -23,6 +23,8 @@
         'Resolve-HaulConflict'
         'Move-HaulFile'
         'Invoke-HaulItem'
+        'Get-HaulClipboardLinks'
+        'Invoke-HaulQueue'
         'New-HaulItemState'
         'Save-HaulItemState'
         'Get-HaulItemState'

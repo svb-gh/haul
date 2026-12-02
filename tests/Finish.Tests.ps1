@@ -513,7 +513,7 @@ Describe 'Downloading from start to finish' -Skip:$noServer {
         It 'downloads into the configured folder, then plays the success sound' {
             $output = Invoke-Haul "$($server.BaseUrl)/file.bin?cd=$([uri]::EscapeDataString('zażółć.bin'))"
             $file = Join-Path $destination 'zażółć.bin'
-            $output | Should -BeExactly "Done. Saved to '$file'."
+            $output -join "`n" | Should -Match 'zażółć\.bin\s+done\s+1048576'
             Get-Sha $file | Should -BeExactly $hash
             Should -Invoke -ModuleName Haul Invoke-HaulSound -Times 1 -Exactly -ParameterFilter { $Success }
             Should -Invoke -ModuleName Haul Set-HaulExecutionState -Times 2 -Exactly
@@ -521,13 +521,12 @@ Describe 'Downloading from start to finish' -Skip:$noServer {
 
         It 'prints the failure with both log paths and plays the failure sound' {
             $output = @(Invoke-Haul "$($server.BaseUrl)/file.bin?html=1")
-            $output.Count | Should -Be 3
-            $output[0] | Should -BeLike 'Failed (expired?): *HTML page*'
+            $output -join "`n" | Should -Match 'file\.bin\s+failed\s+.*\(expired\?\).*HTML page'
             $logDir = (Get-HaulPaths).LogDir
-            foreach ($pair in @($output[1], '  aria2 log: *.log'), @($output[2], '  Haul log:  *.haul.log')) {
-                $line, $pattern = $pair
-                $line | Should -BeLike $pattern
-                $path = $line -replace '^[^:]+:\s+'
+            foreach ($pattern in '^\s+\[1\] aria2 log:\s+(.+\.log)$', '^\s+\[1\] Haul log:\s+(.+\.haul\.log)$') {
+                $lines = @($output -match $pattern)
+                $lines.Count | Should -Be 1
+                $path = $lines[0] -replace $pattern, '$1'
                 [IO.Path]::GetDirectoryName($path) | Should -BeExactly $logDir
                 Test-Path -LiteralPath $path | Should -BeTrue
             }
@@ -540,16 +539,9 @@ Describe 'Downloading from start to finish' -Skip:$noServer {
                 [pscustomobject]@{ ExitCode = 7; Category = 'stopped'; Message = 'x'; File = $null }
             }
             $output = Invoke-Haul "$($server.BaseUrl)/file.bin"
-            $output | Should -BeExactly 'Stopped. The download was stopped.'
+            $output -join "`n" | Should -Match 'file\.bin\s+stopped\s+.*The download was stopped\.'
             Should -Invoke -ModuleName Haul Invoke-HaulSound -Times 1 -Exactly `
                 -ParameterFilter { -not $Success }
-        }
-
-        It 'downloads only the first of several links, and says so' {
-            $output = @(Invoke-Haul "$($server.BaseUrl)/file.bin" "$($server.BaseUrl)/missing.bin" 3>&1)
-            "$($output[0])" | Should -BeExactly 'Only the first link is downloaded for now.'
-            $output[1] | Should -BeLike 'Done.*'
-            $output.Count | Should -Be 2
         }
     }
 }
