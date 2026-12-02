@@ -11,6 +11,7 @@ function Get-HaulFlagTable {
         @{ Long = '--connections'; Short = '-x'; Key = 'Connections'; Kind = 'Number' }
         @{ Long = '--user-agent'; Short = '-ua'; Key = 'UserAgent'; Kind = 'Value' }
         @{ Long = '--disable-ipv6'; Short = $null; Key = 'DisableIpv6'; Kind = 'Switch' }
+        @{ Long = '--enable-ipv6'; Short = $null; Key = 'DisableIpv6'; Kind = 'SwitchOff' }
         @{ Long = '--allow-html'; Short = $null; Key = 'AllowHtml'; Kind = 'Switch' }
         @{ Long = '--extract'; Short = '-e'; Key = 'Extract'; Kind = 'Value' }
         @{ Long = '--help'; Short = '-h'; Key = 'Help'; Kind = 'Switch' }
@@ -64,10 +65,13 @@ function ConvertFrom-HaulArguments {
         }
         $flag = $flags[$text]
         if ($flag.Kind -ne 'List' -and $bound.ContainsKey($flag.Key)) {
+            if ($flag.Key -eq 'DisableIpv6' -and $bound[$flag.Key] -ne ($flag.Kind -eq 'Switch')) {
+                throw '--enable-ipv6 and --disable-ipv6 cannot be used together.'
+            }
             throw "$($flag.Long) is given more than once."
         }
-        if ($flag.Kind -eq 'Switch') {
-            $bound[$flag.Key] = $true
+        if ($flag.Kind -in 'Switch', 'SwitchOff') {
+            $bound[$flag.Key] = $flag.Kind -eq 'Switch'
             continue
         }
 
@@ -82,10 +86,14 @@ function ConvertFrom-HaulArguments {
             $bound[$flag.Key] = $headers.ToArray()
             continue
         }
-        if ($Arguments[$i] -is [array]) {
-            throw "$text takes one value. Put a value that contains commas in single quotes."
+        $argument = $Arguments[$i]
+        if ($argument -is [array]) {
+            if ($argument.Count -ne 1 -or $null -eq $argument[0] -or $argument[0] -is [array]) {
+                throw "$text takes one value. Put a value that contains commas in single quotes."
+            }
+            $argument = $argument[0]
         }
-        $value = [string]$Arguments[$i]
+        $value = [string]$argument
         if ($flag.Kind -eq 'Number') {
             $number = 0
             if (-not [int]::TryParse($value, [ref]$number)) {
@@ -228,6 +236,7 @@ function Format-HaulCommand {
     $ErrorActionPreference = 'Stop'
 
     $defaults = $Options.Defaults
+    $flagTable = Get-HaulFlagTable
     $parts = [Collections.Generic.List[string]]::new()
     $parts.Add('haul')
     foreach ($url in $Options.Urls) {
@@ -244,16 +253,20 @@ function Format-HaulCommand {
         $flag, $key = $pair
         $value = $Options.$key
         if ($value -is [bool] -or $value -is [switch]) {
-            # There's no flag that turns a switch off, so only "on" can be written.
             if ($value -and -not $defaults.$key) {
                 $parts.Add($flag)
+            } elseif ($key -eq 'DisableIpv6' -and -not $value -and $defaults.$key) {
+                $parts.Add('--enable-ipv6')
             }
         } elseif ($key -eq 'Headers') {
             foreach ($header in $value) {
                 $parts.Add("$flag $(ConvertTo-HaulQuoted $header)")
             }
         } elseif ($null -ne $value -and $value -cne $defaults.$key) {
-            $parts.Add("$flag $(ConvertTo-HaulQuoted $value)")
+            $quoted = ConvertTo-HaulQuoted $value
+            # PowerShell passes a quoted flag as a string, just like an unquoted flag.
+            if ($flagTable.ContainsKey([string]$value)) { $quoted = "@($quoted)" }
+            $parts.Add("$flag $quoted")
         }
     }
     $parts -join ' '
@@ -279,6 +292,7 @@ Options:
   -x,  --connections <n>     Connections per download, 1-16
   -ua, --user-agent <text>   User-Agent for this run
        --disable-ipv6        Don't use IPv6
+       --enable-ipv6         Allow IPv6 for this run
        --allow-html          Accept an HTML result as a real file
   -e,  --extract <folder>    Extract archives into this folder after download
   -h,  --help                Show this help

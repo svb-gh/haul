@@ -60,6 +60,19 @@ Describe 'ConvertFrom-HaulArguments' {
         $bound.Connections | Should -BeOfType [int]
     }
 
+    It 'allows IPv6 even when the config disables it' {
+        $bound = haul --enable-ipv6
+        $bound.Keys | Should -Be 'DisableIpv6'
+        $bound.DisableIpv6 | Should -BeFalse
+        (Get-TestOptions $bound).DisableIpv6 | Should -BeFalse
+    }
+
+    It 'rejects conflicting IPv6 flags: haul <_>' -ForEach @(
+        '--enable-ipv6 --disable-ipv6', '--disable-ipv6 --enable-ipv6'
+    ) {
+        { Invoke-Expression "haul $_" } | Should -Throw '--enable-ipv6 and --disable-ipv6 cannot be used together.'
+    }
+
     It 'takes several links, before, between and after flags' {
         $bound = haul 'https://example.com/a' -x 4 'https://example.com/b' --allow-html 'https://example.com/c'
         $bound.Urls | Should -BeExactly 'https://example.com/a', 'https://example.com/b', 'https://example.com/c'

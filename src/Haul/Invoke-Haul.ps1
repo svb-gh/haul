@@ -25,7 +25,7 @@ function Invoke-Haul {
         # Loading the config creates it on the first run.
         $options = New-HaulOptions -Config (Get-HaulConfig) -Bound $bound
         if ($args.Count -eq 0) {
-            'Menu not implemented yet'
+            Show-HaulMenu -Options $options
             return
         }
         $fromClipboard = $options.Urls.Count -eq 0

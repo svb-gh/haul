@@ -39,6 +39,27 @@ Run these in PowerShell 7:
    haul --help
    ```
 
+## Usage
+
+Copy one HTTP or HTTPS link per line and run `haul`. If the clipboard has no links, paste them when prompted.
+
+```text
+Links (from clipboard):
+  1  https://example.com/file.zip
+Destination: D:\Files   Connections: 16   Extract: off
+Command: haul 'https://example.com/file.zip'
+
+[Enter] Start  [A] Add links  [E] Edit options  [Q] Quit
+```
+
+In the options editor, press Enter at a prompt to keep the current value or type `-` to reset it to its default.
+
+To start immediately, quote the links and pass any options on the command line.
+
+```powershell
+haul 'https://example.com/file.zip' -o 'D:\Files' -x 4
+```
+
 ## License
 
 [MIT License](LICENSE)

@@ -84,7 +84,7 @@ Describe 'bin/haul.ps1 with the real module' {
             $output | Should -Contain "  $path"
         }
         foreach ($flag in '--out', '--name', '--referer', '--header', '--connections', '--user-agent',
-            '--disable-ipv6', '--allow-html', '--extract', '--help', '--version') {
+            '--disable-ipv6', '--enable-ipv6', '--allow-html', '--extract', '--help', '--version') {
             @($output -match "^ +(-[a-z]+, +)?$flag(?![\w-])").Count | Should -Be 1 -Because "$flag has one line"
         }
         # The path lines are as long as the user's folders make them.
@@ -115,10 +115,16 @@ Describe 'bin/haul.ps1 with the real module' {
         }
     }
 
-    It 'says the menu is not implemented and creates the config' {
-        $output = & $pwsh -NoProfile -File $entry
+    It 'opens the menu and creates the config with no arguments' {
+        $command = @"
+function global:Get-Clipboard { param([switch]`$Raw) '' }
+function global:Read-Host { '' }
+& '$($entry.Replace("'", "''"))'
+"@
+        $output = & $pwsh -NoProfile -Command $command
         $LASTEXITCODE | Should -Be 0
-        $output | Should -BeExactly 'Menu not implemented yet'
+        $output | Should -Contain 'Paste links, one per line. Empty line to finish:'
+        $output | Should -Contain 'No links.'
         "$env:APPDATA\Haul\config.json" | Should -Exist
     }
 
@@ -139,7 +145,7 @@ $before = $null
 $preference = $null
 $before = (Get-Variable -Scope Global).Name
 $preference = $global:ErrorActionPreference
-$null = & $Entry
+$null = & $Entry --version
 $added = (Get-Variable -Scope Global).Name | Where-Object { $_ -notin $before -and $_ -ne 'LASTEXITCODE' }
 "added: $added"
 "preference kept: $($global:ErrorActionPreference -eq $preference)"
