@@ -54,7 +54,8 @@ function Edit-HaulMenuOptions {
             '8' = @('AllowHtml', 'Allow HTML')
             '9' = @('Extract', 'Extract to')
         }
-        if ($Options.Urls.Count -ne 1) { $fields.Remove('2') }
+        # Audio files are named after their titles.
+        if ($Options.Urls.Count -ne 1 -or $Options.Audio) { $fields.Remove('2') }
         foreach ($number in $fields.Keys) {
             $key, $label = $fields[$number]
             $value = if ($key -eq 'Headers') { $Options.Headers.Count } else { $Options.$key }
@@ -178,10 +179,12 @@ function Show-HaulMenu {
             }
         }
         $extract = if ($Options.Extract) { $Options.Extract } else { 'off' }
-        Write-Host "Destination: $($Options.Out)   Connections: $($Options.Connections)   Extract: $extract"
+        $audio = if ($Options.Audio) { 'on' } else { 'off' }
+        Write-Host ("Destination: $($Options.Out)   Connections: $($Options.Connections)   " +
+            "Extract: $extract   Audio: $audio")
         if ($Options.Urls.Count -gt 0) { Write-Host "Command: $(Format-HaulCommand -Options $Options)" }
         Write-Host ''
-        Write-Host '[Enter] Start  [A] Add links  [E] Edit options  [Q] Quit'
+        Write-Host '[Enter] Start  [A] Add links  [E] Edit options  [U] Audio  [Q] Quit'
 
         switch ($InputProvider.ReadKey().Key) {
             'Enter' {
@@ -202,6 +205,10 @@ function Show-HaulMenu {
                 if ($Options.Urls.Count -gt 1) { $Options.Name = $null }
             }
             'E' { Edit-HaulMenuOptions -Options $Options -InputProvider $InputProvider -ClipboardLinks $clipboardLinks }
+            'U' {
+                $Options.Audio = -not $Options.Audio
+                if ($Options.Audio) { $Options.Name = $null }
+            }
             { $_ -in 'Q', 'Escape' } { return }
         }
     }

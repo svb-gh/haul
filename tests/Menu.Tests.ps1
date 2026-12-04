@@ -69,6 +69,31 @@ Describe 'Show-HaulMenu' {
         Mock -ModuleName Haul Invoke-HaulQueue {}
     }
 
+    It 'switches audio with U, shows -a in the command and starts with it' {
+        $screen = Invoke-TestMenu -Keys U, Enter
+        $screen | Should -Contain '[Enter] Start  [A] Add links  [E] Edit options  [U] Audio  [Q] Quit'
+        $screen | Should -Contain 'Destination: C:\Files   Connections: 16   Extract: off   Audio: off'
+        $screen | Should -Contain 'Destination: C:\Files   Connections: 16   Extract: off   Audio: on'
+        $screen | Should -Contain "Command: haul 'https://example.com/a' 'https://example.com/b' -a"
+        Should -Invoke -ModuleName Haul Invoke-HaulQueue -Exactly -Times 1 -ParameterFilter { $Options.Audio }
+
+        $null = Invoke-TestMenu -Keys U, U, Enter
+        Should -Invoke -ModuleName Haul Invoke-HaulQueue -Exactly -Times 1 -ParameterFilter { -not $Options.Audio }
+    }
+
+    It 'clears the file name when audio is switched on, and hides that field' {
+        Mock -ModuleName Haul Get-Clipboard { 'https://example.com/file' }
+        $screen = Invoke-TestMenu -Keys E, '2', Enter, U, E, '2', Enter, Enter -Lines 'name.bin'
+        $screen | Should -Contain "Command: haul 'https://example.com/file' -n 'name.bin'"
+        ($screen -like 'Command: *' | Select-Object -Last 1) |
+            Should -BeExactly "Command: haul 'https://example.com/file' -a"
+        # Shown before audio was switched on, and after choosing it, but not once audio is on.
+        @($screen -match '^  2  File name:').Count | Should -Be 2
+        Should -Invoke -ModuleName Haul Invoke-HaulQueue -Exactly -Times 1 -ParameterFilter {
+            $Options.Audio -and $null -eq $Options.Name
+        }
+    }
+
     It 'sets the extraction folder in option 9 and clears it on a blank answer' {
         $screen = Invoke-TestMenu -Keys E, '9', Enter, Enter -Lines 'D:\Archives'
         $screen -join "`n" | Should -Match "Command: .* -e 'D:\\Archives'"

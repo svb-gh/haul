@@ -46,6 +46,7 @@ function Show-HaulUnfinishedMenu {
         for ($i = 0; $i -lt $items.Count; $i++) {
             $item = $items[$i]
             $name = Get-HaulDownloadName $item.Url $item.Options.Name
+            if ($item.Number) { $name = "$($item.Number) - $name" }
             $hint = if ($item.Status -eq 'conflict') { 'file ready, destination exists' }
                 elseif ($item.LastCategory -eq 'expired?') { 'link may have expired' }
             Write-Host ('  {0}  {1,-8}  {2}   {3} partial   {4}' -f

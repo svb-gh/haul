@@ -57,6 +57,15 @@ Describe 'Unfinished downloads' {
     }
 
     Context 'Menu' {
+        It 'puts the number of an audio item before its name' {
+            $item = New-TestItem -Url 'https://example.com/chapter'
+            $item.Number = '03'
+            Save-HaulItemState $item
+
+            $screen = (Invoke-TestUnfinishedMenu -Keys S,Q) -join "`n"
+            $screen | Should -Match '1\s+stopped\s+03 - chapter'
+        }
+
         It 'lists items oldest first and reads the clipboard after Skip' {
             $newer = New-TestItem -Url 'https://example.com/new.bin?token=test' -Status failed
             $newer.LastCategory = 'expired?'
