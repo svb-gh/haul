@@ -424,6 +424,49 @@ Describe 'Audio items and the queue' {
         }
     }
 
+    It 'saves the chapters after a stopped one, and finishes them under their numbers' {
+        Set-YtDlpSuccess
+        Mock -ModuleName Haul Invoke-YtDlpDownload -ParameterFilter { $Url -like '*/ch2' } {
+            [pscustomobject]@{
+                ExitCode = 1; Category = 'stopped'; Message = 'Stopped.'; File = $null; Stalled = $false; Note = $null
+            }
+        }
+        $urls = 1..4 | ForEach-Object { "https://example.com/ch$_" }
+        $output = @(Invoke-HaulQueue -Options (New-AudioOptions $urls))
+        $output | Should -Contain 'done: 1, failed: 0, conflict: 0, stopped: 1'
+        $output | Should -Contain 'Not started, but saved with their numbers: 2'
+
+        $items = @(Get-HaulUnfinishedItems)
+        $items.Number | Should -BeExactly '02', '03', '04'
+        $items.Url | Should -BeExactly $urls[1..3]
+        $items.Status | Should -BeExactly 'stopped', 'stopped', 'stopped'
+
+        Mock -ModuleName Haul Write-Warning { }
+        Mock -ModuleName Haul Invoke-YtDlpDownload -ParameterFilter { $Url -like '*/ch2' } {
+            $file = Join-Path $PartialDir "$Number - title.m4a"
+            [IO.File]::WriteAllText($file, 'audio')
+            [pscustomobject]@{
+                ExitCode = 0; Category = 'ok'; Message = 'Downloaded.'; File = $file; Stalled = $false; Note = $null
+            }
+        }
+        $output = @(Invoke-HaulQueue -Items $items)
+        $output | Should -Contain 'done: 3, failed: 0, conflict: 0, stopped: 0'
+        Should -Invoke -ModuleName Haul Write-Warning -Exactly -Times 0
+        Join-Path $destination '02 - title.m4a' | Should -Exist
+        Join-Path $destination '03 - title.m4a' | Should -Exist
+        Join-Path $destination '04 - title.m4a' | Should -Exist
+        @(Get-HaulUnfinishedItems).Count | Should -Be 0
+    }
+
+    It "doesn't save links that weren't started without audio" {
+        Mock -ModuleName Haul Invoke-HaulItem { throw [OperationCanceledException]::new('Interrupted.') }
+        $options = New-AudioOptions 'https://example.com/a', 'https://example.com/b'
+        $options.Audio = $false
+        $output = @(Invoke-HaulQueue -Options $options)
+        $output -join "`n" | Should -Not -Match 'Not started'
+        @(Get-HaulUnfinishedItems).Count | Should -Be 0
+    }
+
     It 'shows the note as the message of a finished chapter' {
         Set-YtDlpSuccess -Note 'Only video with sound was offered.'
         $output = @(Invoke-HaulQueue -Options (New-AudioOptions 'https://example.com/ch1'))

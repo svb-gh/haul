@@ -6,7 +6,7 @@ All notable changes to Haul are listed here, newest first. Version numbers follo
 
 ### Added
 
-- Audio mode (`--audio`, `-a`, or `U` in the menu): downloads each link with yt-dlp as one chapter and numbers the files in the order of the links.
+- Audio mode (`--audio`, `-a`, or `U` in the menu): downloads each link with yt-dlp as one chapter and numbers the files in the order of the links. After a stopped run, the remaining chapters can be resumed under their numbers.
 
 ### Changed
 

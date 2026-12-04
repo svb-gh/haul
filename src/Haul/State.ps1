@@ -29,7 +29,8 @@ function New-HaulItemState {
     foreach ($property in $Options.PSObject.Properties) {
         if ($property.Name -ne 'Urls') { $kept[$property.Name] = $property.Value }
     }
-    $id = New-HaulItemId
+    # Many chapters can be saved within one second, and the random part of an ID is short.
+    do { $id = New-HaulItemId } while ([IO.File]::Exists((Get-HaulStatePath $id)))
     # Absolute, so the item can be continued from another folder.
     $destination = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Options.Out)
     if ($kept['Extract']) {

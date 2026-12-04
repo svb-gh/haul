@@ -99,7 +99,7 @@ haul 'https://example.com/ch1' 'https://example.com/ch2' -a -o 'D:\Books\My book
 
 - Files are named `01 - <title>`, `02 - <title>` and so on, in the order of the links. Numbering starts at 01 in every run, with three digits for 100 links or more.
 - You get the best separate audio stream in its original format; nothing is converted. If a link only offers video with sound, that file is kept and the summary says so.
-- A chapter that fails or is stopped keeps its number when you resume it. With a new link, that chapter starts over.
+- A chapter that fails or is stopped keeps its number when you resume it. If you stop a run, the chapters that hadn't started are saved too, so `haul` can finish the book later. With a new link, that chapter starts over.
 - Playlists aren't supported, `--name` can't be used, and `--connections` and `--allow-html` have no effect.
 - When links that used to work stop working, update yt-dlp: `winget upgrade yt-dlp.yt-dlp`.
 

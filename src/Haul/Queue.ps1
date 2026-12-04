@@ -41,6 +41,28 @@ function Get-HaulDownloadName {
     ($Url -split '[?#]', 2)[0]
 }
 
+# Saves the audio links that a stopped run never reached, and returns how many. Each chapter's
+# number comes from its place in the run, so it would be lost with the list of links.
+function Save-HaulUnstartedChapters {
+    param($Options, [string[]]$Urls, [int]$Started, [string]$NumberFormat)
+
+    $saved = 0
+    try {
+        for ($i = $Started; $i -lt $Urls.Count; $i++) {
+            $item = New-HaulItemState -Options $Options -Url $Urls[$i] -Number ($i + 1).ToString($NumberFormat)
+            $item.Status = 'stopped'
+            $item.LastCategory = 'stopped'
+            $item.LastError = 'The download was not started.'
+            Save-HaulItemState -Item $item
+            $saved++
+        }
+    } catch {
+        # The summary must still be shown.
+        Write-Warning "Couldn't save all chapters that weren't started: $($_.Exception.Message)"
+    }
+    $saved
+}
+
 function Invoke-HaulQueue {
     [CmdletBinding(DefaultParameterSetName = 'New')]
     param(
@@ -59,6 +81,7 @@ function Invoke-HaulQueue {
     $resuming = $PSCmdlet.ParameterSetName -eq 'Resume'
     $entries = if ($resuming) { $Items } else { $Options.Urls }
     $entries = @($entries)
+    $numberFormat = "D$([Math]::Max(2, "$($entries.Count)".Length))"
     try {
         Use-HaulKeepAwake {
             foreach ($entry in $entries) {
@@ -78,8 +101,7 @@ function Invoke-HaulQueue {
                 }
                 $audio = $itemOptions.PSObject.Properties['Audio'] -and $itemOptions.Audio
                 if ($audio -and -not $resuming) {
-                    $digits = [Math]::Max(2, "$($entries.Count)".Length)
-                    $chapter = $number.ToString("D$digits")
+                    $chapter = $number.ToString($numberFormat)
                     $arguments.Number = $chapter
                 }
                 if ($chapter) { $name = "$chapter - $name" }
@@ -138,6 +160,11 @@ function Invoke-HaulQueue {
         }
         $finished = $true
     } finally {
+        $unstarted = 0
+        if (-not $resuming -and $rows.Count -lt $entries.Count -and
+            $Options.PSObject.Properties['Audio'] -and $Options.Audio) {
+            $unstarted = Save-HaulUnstartedChapters $Options $entries $rows.Count $numberFormat
+        }
         $counts = [ordered]@{ done = 0; failed = 0; conflict = 0; stopped = 0 }
         $fileWidth = 4
         $durationWidth = 8
@@ -160,6 +187,7 @@ function Invoke-HaulQueue {
             $summary.Add(($layout -f $row.'#', $row.File, $row.Status, $row.Bytes, $row.Duration, $row.Extract, $row.Message).TrimEnd())
         }
         $summary.Add("done: $($counts.done), failed: $($counts.failed), conflict: $($counts.conflict), stopped: $($counts.stopped)")
+        if ($unstarted -gt 0) { $summary.Add("Not started, but saved with their numbers: $unstarted") }
         $summary.AddRange($failureLogs)
         if (-not $downloadsSucceeded -and -not $extractionInterrupted) {
             $summary.Add('Run haul to resume, replace links, or discard unfinished items.')

@@ -272,10 +272,12 @@ function Invoke-HaulItem {
     try {
         $download = $null
         if ($item) {
+            $wasStarted = $item.Attempts -gt 0
             $item.Attempts = 0
             $Options = $item.Options.PSObject.Copy()
             if (-not [IO.Directory]::Exists($item.PartialDir)) {
-                Write-Warning 'The partial folder is missing. Starting the download over.'
+                # A chapter that was never started has no folder yet.
+                if ($wasStarted) { Write-Warning 'The partial folder is missing. Starting the download over.' }
             } elseif ($item.Status -in 'conflict', 'stopped' -and [IO.File]::Exists($item.File)) {
                 $download = @{ Category = 'ok'; File = $item.File; Note = $null }
             } elseif ($Options.Audio) {
