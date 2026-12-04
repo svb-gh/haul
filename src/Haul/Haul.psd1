@@ -1,6 +1,6 @@
 @{
     RootModule        = 'Haul.psm1'
-    ModuleVersion     = '1.0.0'
+    ModuleVersion     = '1.1.0'
     GUID              = '75064222-d571-4737-9473-6e2e16d6c9a1'
     Description       = 'Terminal download manager for Windows, built on aria2.'
     PowerShellVersion = '7.4'

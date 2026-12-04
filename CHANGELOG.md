@@ -4,6 +4,8 @@ All notable changes to Haul are listed here, newest first. Version numbers follo
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
 ### Added
 
 - Audio mode (`--audio`, `-a`, or `U` in the menu): downloads each link with yt-dlp as one chapter and numbers the files in the order of the links. After a stopped run, the remaining chapters can be resumed under their numbers.
@@ -32,5 +34,6 @@ The first release.
 - A summary table at the end of each run, a sound when the run ends, and the PC kept awake while downloads run.
 - A script that adds Haul to your user PATH.
 
-[Unreleased]: https://github.com/svb-gh/haul/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/svb-gh/haul/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/svb-gh/haul/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/svb-gh/haul/releases/tag/v1.0.0
