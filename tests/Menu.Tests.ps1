@@ -125,6 +125,14 @@ Describe 'Show-HaulMenu' {
         }
     }
 
+    It 'completes a typed link without https://' {
+        Mock -ModuleName Haul Get-Clipboard { '' }
+        $null = Invoke-TestMenu -Keys Enter -Lines 'www.example.com/a', ''
+        Should -Invoke -ModuleName Haul Invoke-HaulQueue -Exactly -Times 1 -ParameterFilter {
+            ($Options.Urls -join ',') -ceq 'https://www.example.com/a'
+        }
+    }
+
     It 'adds links in order and removes duplicates while preserving case' {
         $screen = Invoke-TestMenu -Keys A, Enter -Lines 'https://example.com/b', 'https://example.com/B', ''
         $screen | Should -Contain 'Links (mixed):'

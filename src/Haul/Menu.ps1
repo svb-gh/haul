@@ -5,8 +5,9 @@ function Read-HaulMenuLinks {
     while ($true) {
         $line = ([string]$InputProvider.ReadLine()).Trim()
         if ($line.Length -eq 0) { return }
-        if ($line -match '^https?://\S+\z') {
-            $line
+        $link = ConvertTo-HaulLink $line
+        if ($link) {
+            $link
         } else {
             Write-Host 'Ignored a line that is not an HTTP or HTTPS link.'
         }

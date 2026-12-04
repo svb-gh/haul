@@ -64,7 +64,7 @@ Run these in PowerShell 7:
 
 ## Usage
 
-Copy one HTTP or HTTPS link per line and run `haul`. If the clipboard has no links, paste them when prompted.
+Copy one HTTP or HTTPS link per line and run `haul`. If the clipboard has no links, paste them when prompted. A link may leave out `https://` if it starts with `www.` or has a path, such as `example.com/file.zip`.
 
 ```text
 Links (from clipboard):

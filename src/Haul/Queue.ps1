@@ -14,10 +14,11 @@ function Get-HaulClipboardLinks {
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $links = [Collections.Generic.List[string]]::new()
     foreach ($line in ($clipboard -split '\r\n|\n|\r')) {
-        $link = $line.Trim()
-        if ($link.Length -eq 0) { continue }
+        $text = $line.Trim()
+        if ($text.Length -eq 0) { continue }
         $result.AllLines++
-        if ($link -notmatch '^https?://\S+\z') {
+        $link = ConvertTo-HaulLink $text
+        if (-not $link) {
             $result.NonLinks++
         } elseif ($seen.Add($link)) {
             $links.Add($link)

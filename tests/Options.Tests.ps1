@@ -144,6 +144,29 @@ Describe 'ConvertFrom-HaulArguments' {
     }
 }
 
+Describe 'Links without https://' {
+    It 'adds it to <_>' -ForEach @(
+        'www.example.com', 'www.example.com/video/1a', 'WWW.Example.com?id=1', 'example.com/a'
+        'sub.example.com:8080/a?b=%20c', 'zażółć.example.com/plik'
+    ) {
+        InModuleScope Haul -Parameters @{ Text = $_ } {
+            ConvertTo-HaulLink $Text | Should -BeExactly ('https://' + $Text)
+        }
+    }
+
+    It "doesn't take <_> for a link" -ForEach @(
+        '', 'notes', 'notes.txt', 'example.com', 'folder/file.zip', '.ile.zip', 'C:\dataile.zip'
+        'someone@example.com/a', 'www.', 'example.com/a b', 'ftp://example.com/a'
+    ) {
+        InModuleScope Haul -Parameters @{ Text = $_ } { ConvertTo-HaulLink $Text | Should -BeNullOrEmpty }
+    }
+
+    It 'completes links on the command line' {
+        (haul 'www.example.com/a' 'https://example.com/b').Urls |
+            Should -BeExactly 'https://www.example.com/a', 'https://example.com/b'
+    }
+}
+
 Describe 'New-HaulOptions' {
     It 'takes the values from the config when there are no flags' {
         $config = [pscustomobject]@{ downloadDir = 'D:\x'; connections = 3; disableIpv6 = $false; userAgent = 'agent' }

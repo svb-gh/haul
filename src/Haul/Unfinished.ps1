@@ -89,8 +89,9 @@ function Show-HaulUnfinishedMenu {
                 Write-Host 'New link (Enter to go back):'
                 $url = ([string]$InputProvider.ReadLine()).Trim()
                 if (-not $url) { continue }
+                $url = ConvertTo-HaulLink $url
                 $uri = $null
-                if ($url -notmatch '^https?://\S+\z' -or
+                if (-not $url -or
                     -not [uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri)) {
                     Write-Host 'Enter a valid HTTP or HTTPS link.'
                     continue

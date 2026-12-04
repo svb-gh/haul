@@ -27,6 +27,16 @@ function Get-HaulFlagTable {
     $table
 }
 
+# Returns the text as a link, adding https:// if it was left out, or $null if it isn't a link.
+# Without a scheme it needs "www." or a path, so that a file name such as "notes.txt" isn't one.
+function ConvertTo-HaulLink {
+    param([string]$Text)
+
+    if ($Text -match '^https?://\S+\z') { return $Text }
+    $hostName = '([\p{L}\p{Nd}-]+\.)+\p{L}{2,}(:\d{1,5})?'
+    if ($Text -match "^(www\.$hostName([/?#]\S*)?|$hostName/\S*)\z") { return 'https://' + $Text }
+}
+
 function ConvertFrom-HaulArguments {
     <#
     .SYNOPSIS
@@ -51,7 +61,8 @@ function ConvertFrom-HaulArguments {
         # A comma list arrives as one array.
         $words = @(foreach ($item in @($Arguments[$i])) { [string]$item })
         if ($Arguments[$i] -is [array] -or -not $words[0].StartsWith('-')) {
-            foreach ($word in $words) { $urls.Add($word) }
+            # Anything else is kept as typed, for Test-HaulOptions to reject.
+            foreach ($word in $words) { $urls.Add((ConvertTo-HaulLink $word) ?? $word) }
             continue
         }
 

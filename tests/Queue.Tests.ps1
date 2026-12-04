@@ -21,6 +21,14 @@ Describe 'Get-HaulClipboardLinks' {
         $clipboard.NonLinks | Should -Be 2
     }
 
+    It 'completes links without https:// before removing duplicates' {
+        $clipboard = Get-HaulClipboardLinks -ReadClipboard {
+            "www.example.com/a`nhttps://www.example.com/a`nexample.com/b"
+        }
+        $clipboard.Links | Should -BeExactly 'https://www.example.com/a', 'https://example.com/b'
+        $clipboard.NonLinks | Should -Be 0
+    }
+
     It 'returns empty counts and links for empty or non-text clipboard data' {
         foreach ($reader in { }, { " `r`n" }, { 42 }) {
             $clipboard = Get-HaulClipboardLinks -ReadClipboard $reader
