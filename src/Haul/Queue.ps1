@@ -66,12 +66,22 @@ function Invoke-HaulQueue {
                     $name = Get-HaulDownloadName $entry.Url $entry.Options.Name
                     $arguments = @{ ExistingItem = $entry }
                     $itemOptions = $entry.Options
+                    # Its own number, not its place in this list.
+                    $chapter = $entry.PSObject.Properties['Number'] ? $entry.Number : $null
                     if ($NewUrl) { $arguments.NewUrl = $NewUrl }
                 } else {
                     $name = Get-HaulDownloadName $entry $Options.Name
                     $arguments = @{ Options = $Options; Url = $entry }
                     $itemOptions = $Options
+                    $chapter = $null
                 }
+                $audio = $itemOptions.PSObject.Properties['Audio'] -and $itemOptions.Audio
+                if ($audio -and -not $resuming) {
+                    $digits = [Math]::Max(2, "$($entries.Count)".Length)
+                    $chapter = $number.ToString("D$digits")
+                    $arguments.Number = $chapter
+                }
+                if ($chapter) { $name = "$chapter - $name" }
                 Write-Host "[$number/$($entries.Count)] $name"
                 $row = [pscustomobject]@{
                     '#' = $number; File = $name; Status = 'stopped'; 'Bytes' = '-'
@@ -83,12 +93,21 @@ function Invoke-HaulQueue {
                 try {
                     $result = Invoke-HaulItem @arguments
                     $row.Status = $result.Status
-                    $row.Message = if ($result.Status -eq 'done') { '' } else { $result.Message }
+                    $row.Message = if ($result.Status -ne 'done') {
+                        $result.Message
+                    } elseif ($result.PSObject.Properties['Note']) {
+                        "$($result.Note)"
+                    } else {
+                        ''
+                    }
                     if ($result.Status -eq 'failed') {
                         $row.Message = "($($result.Category)) $($result.Message)"
                         if ($result.ItemId) {
-                            $failureLogs.Add("  [$number] aria2 log: $($result.Aria2Log)")
-                            $failureLogs.Add("  [$number] Haul log:  $($result.HaulLog)")
+                            $tool = $audio ? 'yt-dlp' : 'aria2'
+                            # Padded, so that the two paths line up.
+                            $haulLabel = 'Haul log:'.PadRight("$tool log:".Length)
+                            $failureLogs.Add("  [$number] $tool log: $($result.Aria2Log)")
+                            $failureLogs.Add("  [$number] $haulLabel $($result.HaulLog)")
                         }
                     }
                     if ($result.File) {

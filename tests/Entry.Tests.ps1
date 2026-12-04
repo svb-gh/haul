@@ -93,12 +93,13 @@ Describe 'bin/haul.ps1 with the real module' {
             $output | Should -Contain "  $path"
         }
         foreach ($flag in '--out', '--name', '--referer', '--header', '--connections', '--user-agent',
-            '--disable-ipv6', '--enable-ipv6', '--allow-html', '--extract', '--help', '--version') {
+            '--disable-ipv6', '--enable-ipv6', '--allow-html', '--extract', '--audio', '--help',
+                '--version') {
             @($output -match "^ +(-[a-z]+, +)?$flag(?![\w-])").Count | Should -Be 1 -Because "$flag has one line"
         }
         # The path lines are as long as the user's folders make them.
         $output | Where-Object { $_ -notlike "*$root*" -and $_.Length -ge 80 } | Should -BeNullOrEmpty
-        @($output -like "  haul *https://example.com/*").Count | Should -Be 3
+        @($output -like "  haul *https://example.com/*").Count | Should -Be 4
     }
 
     It 'shows help even when the config file is broken' {
@@ -111,7 +112,7 @@ Describe 'bin/haul.ps1 with the real module' {
 
     It 'gives examples that are valid' {
         $examples = @(& $pwsh -NoProfile -File $entry -h | Where-Object { $_ -match '^  haul .*https:' })
-        $examples.Count | Should -Be 3
+        $examples.Count | Should -Be 4
         Import-Module (Join-Path $PSScriptRoot '..\src\Haul\Haul.psd1') -Force
         # Reads each example as PowerShell would, but checks it instead of downloading.
         function haul {

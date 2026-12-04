@@ -4,6 +4,10 @@ All notable changes to Haul are listed here, newest first. Version numbers follo
 
 ## [Unreleased]
 
+### Added
+
+- Audio mode (`--audio`, `-a`, or `U` in the menu): downloads each link with yt-dlp as one chapter and numbers the files in the order of the links.
+
 ## [1.0.0] - 2026-12-02
 
 The first release.

@@ -166,8 +166,8 @@ function Wait-HaulRetry {
     Write-Host ''
 }
 
-# Runs aria2 in the item's partial folder until it succeeds, fails for good or runs out of
-# attempts, and returns the last result. Resuming is aria2's job.
+# Runs aria2, or yt-dlp for audio, in the item's partial folder until it succeeds, fails for good
+# or runs out of attempts, and returns the last result. Resuming is the tool's job.
 function Invoke-HaulAttempts {
     param($Item, $Options, $Retry, [scriptblock]$SleepAction)
 
@@ -178,10 +178,16 @@ function Invoke-HaulAttempts {
         Save-HaulItemState -Item $Item
         Write-HaulLog -Item $Item -Message "Attempt $attempt/$($Retry.attempts) started."
 
-        $download = Invoke-Aria2Download -Options $Options -Url $Item.Url -PartialDir $Item.PartialDir `
-            -LogFile $Item.Aria2Log
+        $run = @{ Options = $Options; Url = $Item.Url; PartialDir = $Item.PartialDir; LogFile = $Item.Aria2Log }
+        if ($Options.Audio) {
+            $tool = 'yt-dlp'
+            $download = Invoke-YtDlpDownload @run -Number $Item.Number
+        } else {
+            $tool = 'aria2'
+            $download = Invoke-Aria2Download @run
+        }
         Write-HaulLog -Item $Item -Message ("Attempt $attempt/$($Retry.attempts): $($download.Category), " +
-            "aria2 exit code $($download.ExitCode). $($download.Message)")
+            "$tool exit code $($download.ExitCode). $($download.Message)")
 
         if ($download.Category -ne 'retry' -or $attempt -ge $Retry.attempts) { return $download }
 
@@ -229,7 +235,9 @@ function Invoke-HaulItem {
     Downloads one link from start to finish, or resumes a saved item, with retries.
 
     .DESCRIPTION
-    Returns Status (done, failed or conflict), Category, File, Message, ItemId, Aria2Log and HaulLog.
+    Returns Status (done, failed or conflict), Category, File, Message, Note, ItemId, Aria2Log and HaulLog.
+    Note says what is unusual about a downloaded audio file, if anything. Aria2Log is the log of
+    aria2 or, for audio, of yt-dlp.
     File is the saved file when done, and the file in the partial folder after a conflict.
 
     A failed run is retried as 'retry' in the config says, but only if a retry can help.
@@ -242,6 +250,8 @@ function Invoke-HaulItem {
     param(
         [Parameter(Mandatory, ParameterSetName = 'New')]$Options,
         [Parameter(Mandatory, ParameterSetName = 'New')][string]$Url,
+        # The place of an audio link in its run, such as '01'.
+        [Parameter(ParameterSetName = 'New')][string]$Number,
         [Parameter(Mandatory, ParameterSetName = 'Resume')]$ExistingItem,
         [Parameter(ParameterSetName = 'Resume')][string]$NewUrl,
         # Answers a file conflict instead of the console question. See Resolve-HaulConflict.
@@ -258,6 +268,7 @@ function Invoke-HaulItem {
     $category = 'stopped'
     $message = 'The download was stopped.'
     $file = $null
+    $note = $null
     try {
         $download = $null
         if ($item) {
@@ -266,7 +277,15 @@ function Invoke-HaulItem {
             if (-not [IO.Directory]::Exists($item.PartialDir)) {
                 Write-Warning 'The partial folder is missing. Starting the download over.'
             } elseif ($item.Status -in 'conflict', 'stopped' -and [IO.File]::Exists($item.File)) {
-                $download = @{ Category = 'ok'; File = $item.File }
+                $download = @{ Category = 'ok'; File = $item.File; Note = $null }
+            } elseif ($Options.Audio) {
+                # yt-dlp continues a .part file without checking that it belongs to the same file,
+                # so a new link starts the chapter over.
+                if ($NewUrl) {
+                    foreach ($path in [IO.Directory]::GetFiles((Assert-HaulPartialDir $item))) {
+                        [IO.File]::Delete($path)
+                    }
+                }
             } else {
                 $files = @(Get-PartialFile $item.PartialDir)
                 if ($files.Count -eq 1 -and [IO.File]::Exists("$($files[0]).aria2")) {
@@ -279,7 +298,7 @@ function Invoke-HaulItem {
             if ($NewUrl -and -not $download) { $item.Url = $NewUrl }
             Write-HaulLog -Item $item -Message 'Item resumed.'
         } else {
-            $item = New-HaulItemState -Options $Options -Url $Url
+            $item = New-HaulItemState -Options $Options -Url $Url -Number $Number
             Save-HaulItemState -Item $item
             Write-HaulLog -Item $item -Message 'Item created.'
         }
@@ -293,6 +312,9 @@ function Invoke-HaulItem {
         if ($download.Category -eq 'stopped') {
             throw [OperationCanceledException]::new($message)
         }
+
+        # Only yt-dlp has something to note.
+        if ($Options.Audio -and $download.Category -eq 'ok') { $note = $download.Note }
 
         if ($download.Category -ne 'ok') {
             $status = 'failed'
@@ -367,6 +389,7 @@ function Invoke-HaulItem {
         Category = $category
         File     = $file
         Message  = $message
+        Note     = $note
         ItemId   = $item ? $item.Id : $null
         Aria2Log = $item ? $item.Aria2Log : $null
         HaulLog  = $item ? $item.HaulLog : $null

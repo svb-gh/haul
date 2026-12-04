@@ -25,21 +25,7 @@ function Remove-HaulPartialDownload {
     Write-Host 'Delete partial data? [y/N]'
     if (([string]$InputProvider.ReadLine()).Trim() -ne 'y') { return }
 
-    # State files are user-editable. Only delete the item's own folder under .haul.
-    if ($Item.Id -cnotmatch '^\d{8}-\d{6}-[a-z0-9]{4}\z') {
-        throw 'Invalid item ID. The partial folder was kept.'
-    }
-    $expected = Get-HaulPartialDir -Destination $Item.Destination -ItemId $Item.Id
-    $actual = [IO.Path]::GetFullPath($Item.PartialDir)
-    if ($actual -ne [IO.Path]::GetFullPath($expected)) {
-        throw 'The state points outside the expected partial folder. The partial folder was kept.'
-    }
-    foreach ($path in [IO.Path]::GetDirectoryName($actual), $actual) {
-        if ((Test-Path -LiteralPath $path) -and
-            ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw 'The partial folder or its parent is a filesystem link. The partial folder was kept.'
-        }
-    }
+    $actual = Assert-HaulPartialDir $Item
     if ([IO.Directory]::Exists($actual)) { [IO.Directory]::Delete($actual, $true) }
     Remove-HaulItemState -Id $Item.Id
 }

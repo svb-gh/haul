@@ -14,11 +14,13 @@ function New-HaulItemState {
 
     .DESCRIPTION
     Options are kept without the list of links, so one item never holds the links of the others.
+    Number is an audio item's place in its run, such as '01'. It starts the file name.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]$Options,
-        [Parameter(Mandatory)][string]$Url
+        [Parameter(Mandatory)][string]$Url,
+        [string]$Number
     )
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
@@ -40,6 +42,7 @@ function New-HaulItemState {
     [pscustomobject]@{
         Id           = $id
         Url          = $Url
+        Number       = $Number ? $Number : $null
         Options      = [pscustomobject]$kept
         Destination  = $destination
         PartialDir   = Get-HaulPartialDir -Destination $destination -ItemId $id
@@ -86,6 +89,15 @@ function Read-HaulStateFile {
     param([string]$File)
 
     $item = [IO.File]::ReadAllText($File) | ConvertFrom-Json
+    # State files from 1.0.0 have no audio properties, and strict mode can't read missing ones.
+    if (-not $item.PSObject.Properties['Number']) {
+        $item | Add-Member -NotePropertyName Number -NotePropertyValue $null
+    }
+    foreach ($options in $item.Options, $item.Options.Defaults) {
+        if (-not $options.PSObject.Properties['Audio']) {
+            $options | Add-Member -NotePropertyName Audio -NotePropertyValue $false
+        }
+    }
     $item.Attempts = [int]$item.Attempts
     $item.Created = ([datetime]$item.Created).ToUniversalTime()
     $item.Updated = ([datetime]$item.Updated).ToUniversalTime()

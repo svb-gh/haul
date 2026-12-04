@@ -37,6 +37,7 @@ Describe 'Item state' {
             $item = New-TestItem
             $item.Id | Should -MatchExactly '^\d{8}-\d{6}-[a-z0-9]{4}$'
             $item.Status | Should -BeExactly 'queued'
+            $item.Number | Should -BeNullOrEmpty
             $item.Attempts | Should -Be 0
             $item.Destination | Should -BeExactly (Join-Path $TestDrive 'files')
             $item.PartialDir | Should -BeExactly (Join-Path $item.Destination ".haul\$($item.Id)")
@@ -44,7 +45,7 @@ Describe 'Item state' {
             $item.HaulLog | Should -BeExactly (Join-Path $env:LOCALAPPDATA "Haul\logs\$($item.Id).haul.log")
             $item.Created.Kind | Should -Be 'Utc'
             @($item.PSObject.Properties.Name) | Should -BeExactly @(
-                'Id', 'Url', 'Options', 'Destination', 'PartialDir', 'Status', 'Attempts', 'LastError',
+                'Id', 'Url', 'Number', 'Options', 'Destination', 'PartialDir', 'Status', 'Attempts', 'LastError',
                 'LastCategory', 'Created', 'Updated', 'Aria2Log', 'HaulLog', 'File')
             Test-Path -LiteralPath (Get-StateFile $item) | Should -BeFalse
             Test-Path -LiteralPath $item.PartialDir | Should -BeFalse

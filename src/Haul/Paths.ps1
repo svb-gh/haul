@@ -46,6 +46,28 @@ function Get-HaulPartialDir {
     [IO.Path]::Combine($Destination, '.haul', $ItemId)
 }
 
+# Returns the item's partial folder, after making sure that deleting in it is safe.
+function Assert-HaulPartialDir {
+    param($Item)
+
+    # State files are user-editable. Only delete the item's own folder under .haul.
+    if ($Item.Id -cnotmatch '^\d{8}-\d{6}-[a-z0-9]{4}\z') {
+        throw 'Invalid item ID. The partial folder was kept.'
+    }
+    $expected = Get-HaulPartialDir -Destination $Item.Destination -ItemId $Item.Id
+    $actual = [IO.Path]::GetFullPath($Item.PartialDir)
+    if ($actual -ne [IO.Path]::GetFullPath($expected)) {
+        throw 'The state points outside the expected partial folder. The partial folder was kept.'
+    }
+    foreach ($path in [IO.Path]::GetDirectoryName($actual), $actual) {
+        if ((Test-Path -LiteralPath $path) -and
+            ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'The partial folder or its parent is a filesystem link. The partial folder was kept.'
+        }
+    }
+    $actual
+}
+
 function New-HaulItemId {
     <#
     .SYNOPSIS

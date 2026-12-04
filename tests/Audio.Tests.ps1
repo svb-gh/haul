@@ -319,3 +319,231 @@ Describe 'Invoke-YtDlpDownload' -Skip:$noServer {
         $result.Message | Should -BeExactly 'The download stalled: nothing arrived for 8 seconds.'
     }
 }
+
+Describe 'Audio items and the queue' {
+    BeforeEach {
+        $savedAppData = $env:APPDATA
+        $savedLocalAppData = $env:LOCALAPPDATA
+        $data = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $env:APPDATA = Join-Path $data 'Roaming'
+        $env:LOCALAPPDATA = Join-Path $data 'Local'
+        $destination = Join-Path $data 'files'
+        Mock -ModuleName Haul Use-HaulKeepAwake { & $ScriptBlock }
+        Mock -ModuleName Haul Invoke-HaulSound { }
+        Mock -ModuleName Haul Invoke-Aria2Download { throw 'Unexpected aria2 call' }
+        Mock -ModuleName Haul Invoke-YtDlpDownload { throw 'Unexpected yt-dlp call' }
+
+        function New-AudioOptions([string[]]$Urls) {
+            $options = New-HaulOptions -Config (Get-HaulConfig) -Bound @{ Out = $destination; Audio = $true }
+            $options.Urls = $Urls
+            $options
+        }
+
+        # A stopped chapter with partial data, as an earlier run would leave it.
+        function New-StoppedChapter([string]$Number = '03') {
+            $item = New-HaulItemState -Options (New-AudioOptions) -Url 'https://example.com/old' -Number $Number
+            $item.Status = 'stopped'
+            $null = [IO.Directory]::CreateDirectory($item.PartialDir)
+            [IO.File]::WriteAllText((Join-Path $item.PartialDir "$Number - title.m4a.part"), 'old data')
+            Save-HaulItemState $item
+            $item
+        }
+
+        # Stands in for a successful yt-dlp run.
+        function Set-YtDlpSuccess([string]$Note) {
+            # The mock body reads script variables of this file, not this function's parameter.
+            $script:ytDlpNote = $Note
+            Mock -ModuleName Haul Invoke-YtDlpDownload {
+                $file = Join-Path $PartialDir "$Number - title.m4a"
+                [IO.File]::WriteAllText($file, 'audio')
+                [pscustomobject]@{
+                    ExitCode = 0; Category = 'ok'; Message = 'Downloaded.'; File = $file; Stalled = $false
+                    Note = $script:ytDlpNote
+                }
+            }
+        }
+    }
+
+    AfterEach {
+        $env:APPDATA = $savedAppData
+        $env:LOCALAPPDATA = $savedLocalAppData
+    }
+
+    It 'loads and resumes a state file from 1.0.0, which has no audio properties' {
+        $options = New-HaulOptions -Config (Get-HaulConfig) -Bound @{ Out = $destination }
+        $item = New-HaulItemState -Options $options -Url 'https://example.com/file.bin'
+        $item.Status = 'stopped'
+        $item.PSObject.Properties.Remove('Number')
+        $item.Options.PSObject.Properties.Remove('Audio')
+        $item.Options.Defaults = $item.Options.Defaults | Select-Object * -ExcludeProperty Audio
+        Save-HaulItemState $item
+        $null = [IO.Directory]::CreateDirectory($item.PartialDir)
+
+        $loaded = Get-HaulUnfinishedItems
+        $loaded.Number | Should -BeNullOrEmpty
+        $loaded.Options.Audio | Should -BeFalse
+        $loaded.Options.Defaults.Audio | Should -BeFalse
+
+        Mock -ModuleName Haul Invoke-Aria2Download {
+            $file = Join-Path $PartialDir 'file.bin'
+            [IO.File]::WriteAllText($file, 'data')
+            [pscustomobject]@{ ExitCode = 0; Category = 'ok'; Message = 'Downloaded.'; File = $file; Stalled = $false }
+        }
+        $output = @(Invoke-HaulQueue -Items $loaded 6>&1 | ForEach-Object { [string]$_ })
+        $output | Should -Contain '[1/1] file.bin'
+        $output | Should -Contain 'done: 1, failed: 0, conflict: 0, stopped: 0'
+        Join-Path $destination 'file.bin' | Should -Exist
+    }
+
+    It 'numbers <Count> links from <First> to <Last>' -ForEach @(
+        @{ Count = 1; First = '01'; Last = '01' }
+        @{ Count = 99; First = '01'; Last = '99' }
+        @{ Count = 100; First = '001'; Last = '100' }
+    ) {
+        $numbers = [Collections.Generic.List[string]]::new()
+        Mock -ModuleName Haul Invoke-HaulItem {
+            $numbers.Add($Number)
+            [pscustomobject]@{ Status = 'done'; File = $null; Message = '' }
+        }
+        $urls = 1..$Count | ForEach-Object { "https://example.com/ch$_" }
+        $output = @(Invoke-HaulQueue -Options (New-AudioOptions $urls) 6>&1 | ForEach-Object { [string]$_ })
+        $numbers.Count | Should -Be $Count
+        $numbers[0] | Should -BeExactly $First
+        $numbers[-1] | Should -BeExactly $Last
+        $output | Should -Contain "[1/$Count] $First - ch1"
+    }
+
+    It 'keeps the number when only the third chapter is resumed' {
+        $item = New-StoppedChapter
+        Set-YtDlpSuccess
+        $output = @(Invoke-HaulQueue -Items (Get-HaulUnfinishedItems) 6>&1 | ForEach-Object { [string]$_ })
+        $output | Should -Contain '[1/1] 03 - old'
+        Join-Path $destination '03 - title.m4a' | Should -Exist
+        Should -Invoke -ModuleName Haul Invoke-YtDlpDownload -Exactly -Times 1 -ParameterFilter {
+            $Number -ceq '03' -and $null -eq $Options.Name -and $Url -ceq $item.Url
+        }
+    }
+
+    It 'shows the note as the message of a finished chapter' {
+        Set-YtDlpSuccess -Note 'Only video with sound was offered.'
+        $output = @(Invoke-HaulQueue -Options (New-AudioOptions 'https://example.com/ch1'))
+        $output -join "`n" | Should -Match '01 - title\.m4a\s+done\s+.*Only video with sound was offered\.'
+    }
+
+    It 'names yt-dlp in the logs of a failed chapter' {
+        Mock -ModuleName Haul Invoke-YtDlpDownload {
+            [pscustomobject]@{
+                ExitCode = 1; Category = 'fatal'; Message = 'No luck.'; File = $null; Stalled = $false; Note = $null
+            }
+        }
+        $output = @(Invoke-HaulQueue -Options (New-AudioOptions 'https://example.com/ch1'))
+        $output -join "`n" | Should -Match '01 - ch1\s+failed\s+.*No luck\.'
+        $log = @($output -like '  `[1`] yt-dlp log: *')
+        $log.Count | Should -Be 1
+        $item = Get-HaulUnfinishedItems
+        $item.Number | Should -BeExactly '01'
+        Get-Content -LiteralPath $item.HaulLog -Raw | Should -Match 'yt-dlp exit code 1\. No luck\.'
+    }
+
+    It 'keeps the partial data when resumed with the same link' {
+        $item = New-StoppedChapter
+        Mock -ModuleName Haul Invoke-YtDlpDownload {
+            [IO.Directory]::GetFiles($PartialDir).Count | Should -Be 1
+            [pscustomobject]@{
+                ExitCode = 1; Category = 'fatal'; Message = 'No luck.'; File = $null; Stalled = $false; Note = $null
+            }
+        }
+        (Invoke-HaulItem -ExistingItem $item).Message | Should -BeExactly 'No luck.'
+    }
+
+    It 'starts the chapter over with a new link' {
+        $item = New-StoppedChapter
+        [IO.File]::WriteAllText((Join-Path $item.PartialDir '03 - title.m4a.ytdl'), 'state')
+        Mock -ModuleName Haul Invoke-YtDlpDownload {
+            [IO.Directory]::GetFiles($PartialDir).Count | Should -Be 0
+            [pscustomobject]@{
+                ExitCode = 1; Category = 'fatal'; Message = 'No luck.'; File = $null; Stalled = $false; Note = $null
+            }
+        }
+        (Invoke-HaulItem -ExistingItem $item -NewUrl 'https://example.com/new').Message | Should -BeExactly 'No luck.'
+        (Get-HaulItemState $item.Id).Url | Should -BeExactly 'https://example.com/new'
+    }
+
+    It 'keeps a finished file, even with a new link' {
+        $item = New-StoppedChapter
+        $item.File = Join-Path $item.PartialDir '03 - title.m4a'
+        [IO.File]::WriteAllText($item.File, 'finished')
+        $result = Invoke-HaulItem -ExistingItem $item -NewUrl 'https://example.com/new'
+        $result.Status | Should -BeExactly 'done'
+        $result.Note | Should -BeNullOrEmpty
+        Get-Content -LiteralPath (Join-Path $destination '03 - title.m4a') | Should -BeExactly 'finished'
+    }
+
+    It "doesn't delete outside the item's own folder" {
+        $item = New-StoppedChapter
+        $elsewhere = (New-Item -ItemType Directory (Join-Path $data 'elsewhere')).FullName
+        [IO.File]::WriteAllText((Join-Path $elsewhere 'precious.txt'), 'x')
+        $item.PartialDir = $elsewhere
+        $result = Invoke-HaulItem -ExistingItem $item -NewUrl 'https://example.com/new'
+        $result.Status | Should -BeExactly 'failed'
+        $result.Message | Should -BeLike '*outside the expected partial folder*'
+        Join-Path $elsewhere 'precious.txt' | Should -Exist
+        (Get-HaulItemState $item.Id).Url | Should -BeExactly 'https://example.com/old'
+    }
+}
+
+Describe 'haul --audio with the test server' -Skip:$noServer {
+    BeforeAll {
+        $savedAppData = $env:APPDATA
+        $savedLocalAppData = $env:LOCALAPPDATA
+        $env:APPDATA = Join-Path $TestDrive 'Roaming'
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'Local'
+        # One attempt, so a failure doesn't wait for a retry.
+        $null = New-Item -ItemType Directory (Join-Path $env:APPDATA 'Haul')
+        Set-Content -LiteralPath (Join-Path $env:APPDATA 'Haul\config.json') '{ "retry": { "attempts": 1 } }'
+
+        $root = (New-Item -ItemType Directory (Join-Path $TestDrive 'served')).FullName
+        $null = New-Item -ItemType Directory (Join-Path $root 'new')
+        $firstHash = New-AudioFile (Join-Path $root 'First chapter.m4a')
+        $secondHash = New-AudioFile (Join-Path $root 'Drugi rozdział.m4a')
+        $null = New-AudioFile (Join-Path $root 'big.m4a') -SizeMB 4
+        # The same title as the old file, so only starting over gives the right content.
+        $newHash = New-AudioFile (Join-Path $root 'new\big.m4a') -SizeMB 4
+        $server = Start-TestServer -Root $root
+    }
+
+    AfterAll {
+        $env:APPDATA = $savedAppData
+        $env:LOCALAPPDATA = $savedLocalAppData
+        if (Get-Variable server -ErrorAction Ignore) { Stop-TestServer $server }
+    }
+
+    BeforeEach {
+        Mock -ModuleName Haul Invoke-HaulSound { }
+        $destination = Join-Path $TestDrive "100% [zażółć] %(id)s $([guid]::NewGuid().ToString('N'))"
+    }
+
+    It 'saves two links as numbered files with the right content' {
+        $output = Invoke-Haul "$($server.BaseUrl)/First%20chapter.m4a" `
+            "$($server.BaseUrl)/Drugi%20rozdzia%C5%82.m4a" --audio -o $destination
+        $output | Should -Contain 'done: 2, failed: 0, conflict: 0, stopped: 0'
+        $first = Join-Path $destination '01 - First chapter.m4a'
+        $second = Join-Path $destination '02 - Drugi rozdział.m4a'
+        (Get-FileHash -LiteralPath $first).Hash | Should -BeExactly $firstHash
+        (Get-FileHash -LiteralPath $second).Hash | Should -BeExactly $secondHash
+        # The partial folders are gone.
+        @(Get-ChildItem -LiteralPath (Join-Path $destination '.haul') -Force).Count | Should -Be 0
+    }
+
+    It 'replaces the partial data when a chapter gets a new link' {
+        $output = Invoke-Haul "$($server.BaseUrl)/big.m4a?drop_after=100000" -a -o $destination
+        $output | Should -Contain 'done: 0, failed: 1, conflict: 0, stopped: 0'
+        $item = Get-HaulUnfinishedItems | Where-Object Destination -CEQ $destination
+        Test-Path -LiteralPath (Join-Path $item.PartialDir '01 - big.m4a.part') | Should -BeTrue
+
+        $result = Invoke-HaulItem -ExistingItem $item -NewUrl "$($server.BaseUrl)/new/big.m4a"
+        $result.Status | Should -BeExactly 'done'
+        (Get-FileHash -LiteralPath (Join-Path $destination '01 - big.m4a')).Hash | Should -BeExactly $newHash
+        Test-Path -LiteralPath $item.PartialDir | Should -BeFalse
+    }
+}

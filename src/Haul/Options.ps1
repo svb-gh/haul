@@ -14,6 +14,7 @@ function Get-HaulFlagTable {
         @{ Long = '--enable-ipv6'; Short = $null; Key = 'DisableIpv6'; Kind = 'SwitchOff' }
         @{ Long = '--allow-html'; Short = $null; Key = 'AllowHtml'; Kind = 'Switch' }
         @{ Long = '--extract'; Short = '-e'; Key = 'Extract'; Kind = 'Value' }
+        @{ Long = '--audio'; Short = '-a'; Key = 'Audio'; Kind = 'Switch' }
         @{ Long = '--help'; Short = '-h'; Key = 'Help'; Kind = 'Switch' }
         @{ Long = '--version'; Short = $null; Key = 'Version'; Kind = 'Switch' }
     )
@@ -136,6 +137,7 @@ function New-HaulOptions {
         DisableIpv6 = [bool]$Config.disableIpv6
         AllowHtml   = $false
         Extract     = $null
+        Audio       = $false
     }
     $options = [ordered]@{ Urls = [string[]]@() }
     foreach ($key in $defaults.Keys) {
@@ -177,6 +179,9 @@ function Test-HaulOptions {
         }
     }
     if ($null -ne $Options.Name) {
+        if ($Options.Audio) {
+            throw "--name can't be used with --audio. The files are named after their titles."
+        }
         if (@($Options.Urls).Count -ne 1) {
             throw '--name can only be used with exactly one link.'
         }
@@ -247,7 +252,7 @@ function Format-HaulCommand {
     $flags = @(
         @('-o', 'Out'), @('-n', 'Name'), @('-r', 'Referer'), @('--header', 'Headers'),
         @('-x', 'Connections'), @('-ua', 'UserAgent'), @('--disable-ipv6', 'DisableIpv6'),
-        @('--allow-html', 'AllowHtml'), @('-e', 'Extract')
+        @('--allow-html', 'AllowHtml'), @('-e', 'Extract'), @('-a', 'Audio')
     )
     foreach ($pair in $flags) {
         $flag, $key = $pair
@@ -295,6 +300,7 @@ Options:
        --enable-ipv6         Allow IPv6 for this run
        --allow-html          Accept an HTML result as a real file
   -e,  --extract <folder>    Extract archives into this folder after download
+  -a,  --audio               Download as audio with yt-dlp, numbered in order
   -h,  --help                Show this help
        --version             Show the version
 
@@ -302,6 +308,7 @@ Examples:
   haul 'https://example.com/file.zip'
   haul 'https://example.com/a.zip' 'https://example.com/b.zip' -o 'D:\Files'
   haul 'https://example.com/get?id=1' -n 'report.pdf' --header 'Cookie: a=b'
+  haul 'https://example.com/ch1' 'https://example.com/ch2' -a -o 'D:\My book'
 
 Config file:
   $($paths.ConfigFile)

@@ -45,6 +45,8 @@ Describe 'ConvertFrom-HaulArguments' {
     It 'reads the switch <Flag> as <Key>' -ForEach @(
         @{ Flag = '--disable-ipv6'; Key = 'DisableIpv6' }
         @{ Flag = '--allow-html'; Key = 'AllowHtml' }
+        @{ Flag = '-a'; Key = 'Audio' }
+        @{ Flag = '--audio'; Key = 'Audio' }
         @{ Flag = '-h'; Key = 'Help' }
         @{ Flag = '--help'; Key = 'Help' }
         @{ Flag = '--version'; Key = 'Version' }
@@ -153,6 +155,7 @@ Describe 'New-HaulOptions' {
         @($options.Urls).Count | Should -Be 0
         @($options.Headers).Count | Should -Be 0
         $options.AllowHtml | Should -BeFalse
+        $options.Audio | Should -BeFalse
         $options.Name | Should -BeNullOrEmpty
         $options.Referer | Should -BeNullOrEmpty
         $options.Extract | Should -BeNullOrEmpty
@@ -191,6 +194,11 @@ Describe 'Test-HaulOptions' {
     ) {
         { Test-HaulOptions (Get-TestOptions @{ Urls = $Urls; Name = 'x.zip' }) } |
             Should -Throw '--name can only be used with exactly one link.'
+    }
+
+    It '--name is rejected with --audio' {
+        { Test-HaulOptions (Get-TestOptions @{ Urls = @('https://example.com/a'); Name = 'x.m4a'; Audio = $true }) } |
+            Should -Throw "--name can't be used with --audio. The files are named after their titles."
     }
 
     It 'rejects an empty name: <_>' -ForEach '', '   ', '.', '..' {
@@ -257,6 +265,12 @@ Describe 'ConvertTo-HaulQuoted' {
 }
 
 Describe 'Format-HaulCommand' {
+    It 'shows audio as -a, and reads it back' {
+        $command = Format-HaulCommand (Get-TestOptions @{ Urls = [string[]]'https://example.com/ch1'; Audio = $true })
+        $command | Should -BeExactly "haul 'https://example.com/ch1' -a"
+        (Invoke-Expression $command).Audio | Should -BeTrue
+    }
+
     It 'is just haul and the links when everything is default' {
         $options = Get-TestOptions @{ Urls = @('https://example.com/a', 'https://example.com/b') }
         Format-HaulCommand $options | Should -BeExactly "haul 'https://example.com/a' 'https://example.com/b'"
