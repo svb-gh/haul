@@ -155,7 +155,7 @@ Describe 'Links without https://' {
     }
 
     It "doesn't take <_> for a link" -ForEach @(
-        '', 'notes', 'notes.txt', 'example.com', 'folder/file.zip', '.ile.zip', 'C:\dataile.zip'
+        '', 'notes', 'notes.txt', 'example.com', 'folder/file.zip', '.\file.zip', 'C:\data\file.zip'
         'someone@example.com/a', 'www.', 'example.com/a b', 'ftp://example.com/a'
     ) {
         InModuleScope Haul -Parameters @{ Text = $_ } { ConvertTo-HaulLink $Text | Should -BeNullOrEmpty }
