@@ -24,6 +24,7 @@ Big downloads from file hosts often go wrong. A browser download stops halfway a
 
 - Windows 11 and PowerShell 7.4 or later
 - aria2
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp), only for audio
 - 7-Zip or NanaZip, only for extraction
 
 ## Install
@@ -41,6 +42,12 @@ Run these in PowerShell 7:
 
    ```powershell
    winget install aria2.aria2
+   ```
+
+   For audio, install yt-dlp too:
+
+   ```powershell
+   winget install yt-dlp.yt-dlp
    ```
 
 3. Add Haul's `bin` folder to your user PATH. The script asks before it changes anything.
@@ -62,10 +69,10 @@ Copy one HTTP or HTTPS link per line and run `haul`. If the clipboard has no lin
 ```text
 Links (from clipboard):
   1  https://example.com/file.zip
-Destination: D:\Files   Connections: 16   Extract: off
+Destination: D:\Files   Connections: 16   Extract: off   Audio: off
 Command: haul 'https://example.com/file.zip'
 
-[Enter] Start  [A] Add links  [E] Edit options  [Q] Quit
+[Enter] Start  [A] Add links  [E] Edit options  [U] Audio  [Q] Quit
 ```
 
 In the options editor, press Enter at a prompt to keep the current value or type `-` to reset it to its default.
@@ -77,6 +84,24 @@ haul 'https://example.com/file.zip' -o 'D:\Files' -x 4
 ```
 
 If a download is interrupted or fails, run `haul` again. It lists the unfinished downloads first and offers to resume each one, continue it with a new link (when the old one expired), or discard it.
+
+### Audio
+
+With `--audio` (`-a`), or `U` in the menu, Haul downloads each link with yt-dlp instead of aria2. It's meant for a book or a course with one link per chapter: copy all the links in order, then run one of these.
+
+```powershell
+haul --audio -o 'D:\Books\My book'
+```
+
+```powershell
+haul 'https://example.com/ch1' 'https://example.com/ch2' -a -o 'D:\Books\My book'
+```
+
+- Files are named `01 - <title>`, `02 - <title>` and so on, in the order of the links. Numbering starts at 01 in every run, with three digits for 100 links or more.
+- You get the best separate audio stream in its original format; nothing is converted. If a link only offers video with sound, that file is kept and the summary says so.
+- A chapter that fails or is stopped keeps its number when you resume it. With a new link, that chapter starts over.
+- Playlists aren't supported, `--name` can't be used, and `--connections` and `--allow-html` have no effect.
+- When links that used to work stop working, update yt-dlp: `winget upgrade yt-dlp.yt-dlp`.
 
 ## Configuration
 
