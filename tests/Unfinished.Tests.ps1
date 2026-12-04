@@ -107,6 +107,7 @@ Describe 'Unfinished downloads' {
 
             $null = Invoke-TestUnfinishedMenu -Keys 1,D,Q -Lines y
             Test-Path -LiteralPath $item.PartialDir | Should -BeFalse
+            Test-Path -LiteralPath (Split-Path $item.PartialDir) | Should -BeFalse
             Get-HaulItemState $item.Id | Should -BeNullOrEmpty
             Test-Path -LiteralPath $item.Aria2Log | Should -BeTrue
             Test-Path -LiteralPath $item.HaulLog | Should -BeTrue

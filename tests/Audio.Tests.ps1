@@ -574,8 +574,8 @@ Describe 'haul --audio with the test server' -Skip:$noServer {
         $second = Join-Path $destination '02 - Drugi rozdział.m4a'
         (Get-FileHash -LiteralPath $first).Hash | Should -BeExactly $firstHash
         (Get-FileHash -LiteralPath $second).Hash | Should -BeExactly $secondHash
-        # The partial folders are gone.
-        @(Get-ChildItem -LiteralPath (Join-Path $destination '.haul') -Force).Count | Should -Be 0
+        # The partial folders are gone, and so is the folder that held them.
+        Join-Path $destination '.haul' | Should -Not -Exist
     }
 
     It 'replaces the partial data when a chapter gets a new link' {

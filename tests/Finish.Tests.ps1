@@ -280,6 +280,28 @@ Describe 'Move-HaulFile' {
         Test-Path -LiteralPath $partial | Should -BeFalse
     }
 
+    It 'removes the .haul folder only when nothing else is in it' {
+        $root = Split-Path $partial
+        $other = (New-Item -ItemType Directory -Path (Join-Path $root 'other item')).FullName
+        Move-HaulFile -Source $source -Target $target
+        Test-Path -LiteralPath $other | Should -BeTrue
+
+        $null = New-Item -ItemType Directory -Path $partial
+        $null = New-TextFile $source 'newer'
+        [IO.Directory]::Delete($other)
+        Move-HaulFile -Source $source -Target (Join-Path $folder 'second.ext')
+        Test-Path -LiteralPath $root | Should -BeFalse
+        Test-Path -LiteralPath $folder | Should -BeTrue
+    }
+
+    It 'never removes a parent folder with another name' {
+        $parent = (New-Item -ItemType Directory -Path (Join-Path $folder 'mine')).FullName
+        $null = New-Item -ItemType Directory -Path (Join-Path $parent 'part')
+        $file = New-TextFile (Join-Path $parent 'part' 'a.ext') 'x'
+        Move-HaulFile -Source $file -Target $target
+        Test-Path -LiteralPath $parent | Should -BeTrue
+    }
+
     It 'creates the destination folder' {
         $deep = Join-Path $folder 'new\deeper [x]\name.ext'
         Move-HaulFile -Source $source -Target $deep
@@ -419,7 +441,7 @@ Describe 'Downloading from start to finish' -Skip:$noServer {
             $result[0].Message | Should -BeLike 'Saved to *'
             $result[0].ItemId | Should -MatchExactly '^\d{8}-\d{6}-[a-z0-9]{4}$'
             Get-Sha $result[0].File | Should -BeExactly $hash
-            Get-ChildItem -LiteralPath (Join-Path $destination '.haul') -Force | Should -BeNullOrEmpty
+            Test-Path -LiteralPath (Join-Path $destination '.haul') | Should -BeFalse
             $log = Join-Path (Get-HaulPaths).LogDir "$($result[0].ItemId).log"
             # Not "Should -Exist": it reads the brackets in the folder name as a wildcard.
             Test-Path -LiteralPath $log | Should -BeTrue

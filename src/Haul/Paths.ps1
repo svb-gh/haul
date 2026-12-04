@@ -68,6 +68,22 @@ function Assert-HaulPartialDir {
     $actual
 }
 
+# Deletes the .haul folder that held an item's partial folder, unless something is still in it.
+function Remove-HaulEmptyRoot {
+    param([string]$PartialDir)
+
+    $root = [IO.Path]::GetDirectoryName($PartialDir)
+    if ([IO.Path]::GetFileName($root) -ne '.haul') { return }
+    try {
+        if (@([IO.Directory]::GetFileSystemEntries($root)).Count -eq 0) {
+            # Not recursive: it fails rather than delete what another Haul just put there.
+            [IO.Directory]::Delete($root)
+        }
+    } catch [IO.IOException], [UnauthorizedAccessException] {
+        # An empty folder that stays behind does no harm, and the next download tries again.
+    }
+}
+
 function New-HaulItemId {
     <#
     .SYNOPSIS

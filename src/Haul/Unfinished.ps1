@@ -27,6 +27,7 @@ function Remove-HaulPartialDownload {
 
     $actual = Assert-HaulPartialDir $Item
     if ([IO.Directory]::Exists($actual)) { [IO.Directory]::Delete($actual, $true) }
+    Remove-HaulEmptyRoot $actual
     Remove-HaulItemState -Id $Item.Id
 }
 

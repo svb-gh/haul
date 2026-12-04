@@ -139,6 +139,7 @@ function Move-HaulFile {
         if ($left.Count -eq 0) {
             # Not recursive: it fails rather than delete anything that appeared meanwhile.
             [IO.Directory]::Delete($partialDir)
+            Remove-HaulEmptyRoot $partialDir
         }
     } catch {
         Write-Warning "Couldn't remove the partial folder '$partialDir': $($_.Exception.Message)"

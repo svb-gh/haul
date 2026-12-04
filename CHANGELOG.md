@@ -11,6 +11,7 @@ All notable changes to Haul are listed here, newest first. Version numbers follo
 ### Changed
 
 - Links without `https://` are accepted if they start with `www.` or have a path.
+- The working folder `.haul` is deleted from the destination once no unfinished download needs it.
 
 ## [1.0.0] - 2026-12-02
 
